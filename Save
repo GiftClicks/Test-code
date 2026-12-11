@@ -1,1 +1,3456 @@
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __commonJS = (cb, mod) => function __require() {
+  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// cloudflare/shims/express.js
+var require_express = __commonJS({
+  "cloudflare/shims/express.js"(exports, module) {
+    "use strict";
+    function compile(path) {
+      const keys = [];
+      const re = new RegExp("^" + path.replace(/[.+*?^${}()|[\]\\]/g, "\\$&").replace(/\/:(\w+)/g, (_, k) => {
+        keys.push(k);
+        return "/([^/]+)";
+      }) + "/?$");
+      return { re, keys };
+    }
+    function Router() {
+      const stack = [];
+      const add = (method) => (path, ...fns) => {
+        const { re, keys } = compile(path);
+        stack.push({ method, re, keys, fns });
+      };
+      const router = {
+        stack,
+        use: (fn) => stack.push({ use: true, fns: [fn] }),
+        get: add("GET"),
+        post: add("POST"),
+        delete: add("DELETE"),
+        put: add("PUT"),
+        async handle(req, res) {
+          for (const layer of stack) {
+            if (res.done) return;
+            let m = null;
+            if (!layer.use) {
+              if (layer.method !== req.method) continue;
+              m = layer.re.exec(req.path);
+              if (!m) continue;
+              req.params = {};
+              layer.keys.forEach((k, i) => req.params[k] = decodeURIComponent(m[i + 1]));
+            }
+            for (const fn of layer.fns) {
+              let nextCalled = false;
+              await fn(req, res, () => {
+                nextCalled = true;
+              });
+              if (res.done || !nextCalled) return;
+            }
+          }
+          if (!res.done) res.status(404).json({ error: true, message: "not found" });
+        }
+      };
+      return router;
+    }
+    function makeRes() {
+      const res = {
+        done: false,
+        code: 200,
+        headers: { "cache-control": "no-store" },
+        body: null,
+        status(c2) {
+          this.code = c2;
+          return this;
+        },
+        set(k, v) {
+          this.headers[k.toLowerCase()] = v;
+          return this;
+        },
+        setHeader(k, v) {
+          return this.set(k, v);
+        },
+        type(t) {
+          this.headers["content-type"] = t === "html" ? "text/html; charset=utf-8" : t === "jpeg" ? "image/jpeg" : t;
+          return this;
+        },
+        json(o) {
+          this.headers["content-type"] = "application/json; charset=utf-8";
+          this.body = JSON.stringify(o);
+          this.done = true;
+          return this;
+        },
+        send(b) {
+          if (!this.headers["content-type"]) this.headers["content-type"] = "text/html; charset=utf-8";
+          this.body = b;
+          this.done = true;
+          return this;
+        },
+        end(b) {
+          this.body = b == null ? null : b;
+          this.done = true;
+          return this;
+        },
+        redirect(u) {
+          this.code = 302;
+          this.headers.location = u;
+          this.done = true;
+          return this;
+        },
+        toResponse() {
+          return new Response(this.body, { status: this.code, headers: this.headers });
+        }
+      };
+      return res;
+    }
+    async function makeReq(request, basePath, ip) {
+      const u = new URL(request.url);
+      const raw = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
+      let body = {};
+      if (raw && /json/i.test(request.headers.get("content-type") || "")) {
+        try {
+          body = JSON.parse(raw);
+        } catch (e) {
+          body = {};
+        }
+      }
+      return {
+        method: request.method,
+        url: u.pathname.slice(basePath.length) + u.search,
+        path: u.pathname.slice(basePath.length) || "/",
+        query: Object.fromEntries(u.searchParams),
+        headers: Object.fromEntries(request.headers),
+        params: {},
+        ip,
+        rawBody: raw,
+        body,
+        get(h) {
+          return request.headers.get(h) || void 0;
+        }
+      };
+    }
+    function express() {
+      throw new Error("express() app not supported on Cloudflare");
+    }
+    express.Router = Router;
+    express.json = () => (req, res, next) => next();
+    express.text = () => (req, res, next) => {
+      req.body = req.rawBody;
+      next();
+    };
+    express.makeReq = makeReq;
+    express.makeRes = makeRes;
+    module.exports = express;
+  }
+});
+
+// cloudflare/shims/sqlite_do.js
+var require_sqlite_do = __commonJS({
+  "cloudflare/shims/sqlite_do.js"(exports, module) {
+    "use strict";
+    var norm = (v) => v === void 0 ? null : v === true ? 1 : v === false ? 0 : v instanceof Uint8Array ? v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) : v;
+    var SKIP = /^\s*(PRAGMA\s+(journal_mode|foreign_keys|busy_timeout)|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
+    function splitSql(sql) {
+      const noComments = sql.split("\n").map((l) => {
+        const i = l.indexOf("--");
+        return i >= 0 && !/'[^']*--/.test(l.slice(0, i + 2)) ? l.slice(0, i) : l;
+      }).join("\n");
+      return noComments.split(";").map((x) => x.trim()).filter(Boolean);
+    }
+    var StatementSync = class {
+      constructor(db, sql) {
+        this.db = db;
+        this.sql = sql;
+      }
+      _exec(p) {
+        return this.db.sql.exec(this.sql, ...p.map(norm));
+      }
+      run(...p) {
+        this._exec(p).toArray();
+        const r = this.db.sql.exec("SELECT changes() AS c, last_insert_rowid() AS id").one();
+        return { changes: r.c, lastInsertRowid: r.id };
+      }
+      get(...p) {
+        const rows = this._exec(p).toArray();
+        return rows.length ? rows[0] : void 0;
+      }
+      all(...p) {
+        return this._exec(p).toArray();
+      }
+    };
+    var DatabaseSync = class {
+      // نکته مهم: Cloudflare ممکن است شیء Durable Object را در همان isolate از نو بسازد؛
+      // پس همیشه storage فعلی را از globalThis می‌خوانیم (نه نسخه‌ای که اول کار گرفته شده)
+      constructor() {
+        if (!globalThis.__GS_STORAGE) throw new Error("Durable Object storage not ready");
+        this.depth = 0;
+      }
+      get storage() {
+        return globalThis.__GS_STORAGE;
+      }
+      get sql() {
+        return globalThis.__GS_STORAGE.sql;
+      }
+      exec(sql) {
+        for (const q of splitSql(sql)) if (!SKIP.test(q)) this.sql.exec(q).toArray();
+      }
+      prepare(sql) {
+        return new StatementSync(this, sql);
+      }
+      transactionSync(fn) {
+        if (this.depth) return fn();
+        this.depth++;
+        try {
+          return this.storage.transactionSync(fn);
+        } finally {
+          this.depth--;
+        }
+      }
+    };
+    module.exports = { DatabaseSync, StatementSync };
+  }
+});
+
+// cloudflare/shims/empty.js
+var require_empty = __commonJS({
+  "cloudflare/shims/empty.js"(exports, module) {
+    module.exports = {};
+  }
+});
+
+// miniapp/engine.js
+var require_engine = __commonJS({
+  "miniapp/engine.js"(exports, module) {
+    (function(root, factory) {
+      if (typeof module === "object" && module.exports) module.exports = factory();
+      else root.GSEngine = factory();
+    })(typeof self !== "undefined" ? self : exports, function() {
+      "use strict";
+      const W = 600, H = 900;
+      const GOAL_W = 190, GOAL_D = 55;
+      const GX1 = (W - GOAL_W) / 2, GX2 = (W + GOAL_W) / 2;
+      const PHYS = {
+        discRadius: 30,
+        ballRadius: 15,
+        discMass: 1,
+        ballMass: 0.45,
+        friction: 1.3,
+        // اصطکاک زمین (کاهش نمایی سرعت)
+        rollDecel: 55,
+        // کاهش ثابت سرعت (px/s²) — حرکت نرم‌تر و توقف تمیزتر
+        netDamp: 7,
+        // مهار توپ داخل تور دروازه
+        powerCurve: 1.6,
+        // منحنی قدرت ضربه: کشیدن کم = ضربه خیلی آرام (کنترل دقیق)
+        wallBounce: 0.75,
+        discBounce: 0.88,
+        maxDrag: 170,
+        // حداکثر کشیدن انگشت برای قدرت کامل
+        // سرعت حداکثر ضربه بر اساس «قدرت» مهره (درصد):
+        //   سرعت = speedBase + speedPerPower × قدرت
+        //   قدرت ۶۰٪ (پیش‌فرض تازه‌واردها) ≈ ۱۹۵۰   |   قدرت ۸۲٪ ≈ ۲۱۴۰   |   قدرت ۱۰۰٪ ≈ ۲۳۰۰
+        speedBase: 1430,
+        speedPerPower: 8.7
+      };
+      const DEFAULT_POWER = 60;
+      const WALLS = [
+        [0, 0, 0, H],
+        [W, 0, W, H],
+        [0, 0, GX1, 0],
+        [GX2, 0, W, 0],
+        [GX1, 0, GX1, -GOAL_D],
+        [GX1, -GOAL_D, GX2, -GOAL_D],
+        [GX2, -GOAL_D, GX2, 0],
+        [0, H, GX1, H],
+        [GX2, H, W, H],
+        [GX1, H, GX1, H + GOAL_D],
+        [GX1, H + GOAL_D, GX2, H + GOAL_D],
+        [GX2, H + GOAL_D, GX2, H]
+      ];
+      const FORMATIONS = {
+        "1-2-2": { name: "1-2-2", pts: [[0.5, 70], [0.28, 210], [0.72, 210], [0.36, 340], [0.64, 340]] },
+        "2-1-2": { name: "2-1-2", pts: [[0.33, 110], [0.67, 110], [0.5, 235], [0.28, 360], [0.72, 360]] },
+        "1-1-3": { name: "1-1-3", pts: [[0.5, 80], [0.5, 220], [0.2, 355], [0.5, 380], [0.8, 355]] },
+        "3-1-1": { name: "3-1-1", pts: [[0.2, 125], [0.5, 90], [0.8, 125], [0.5, 245], [0.5, 375]] }
+      };
+      const DEFAULT_FORMATION = "1-2-2";
+      function maxSpeedFor(power) {
+        const p = Math.max(1, Math.min(100, power == null ? DEFAULT_POWER : power));
+        return PHYS.speedBase + PHYS.speedPerPower * p;
+      }
+      function validLayout(pts) {
+        return Array.isArray(pts) && pts.length === 5 && pts.every((p) => Array.isArray(p) && p.length === 2 && p[0] >= 0.08 && p[0] <= 0.92 && p[1] >= 40 && p[1] <= 410);
+      }
+      function createState(blueTeam, redTeam) {
+        const bodies = [];
+        const add = (team, cfg) => {
+          const pts = validLayout(cfg && cfg.pts) ? cfg.pts : FORMATIONS[DEFAULT_FORMATION].pts;
+          pts.forEach(([fx, fy], i) => {
+            const x = team === "blue" ? W * fx : W * (1 - fx);
+            const y = team === "blue" ? H - fy : fy;
+            const power = cfg && cfg.powers && cfg.powers[i] != null ? cfg.powers[i] : DEFAULT_POWER;
+            bodies.push({ x, y, vx: 0, vy: 0, r: PHYS.discRadius, m: PHYS.discMass, team, num: i + 1, homeX: x, homeY: y, power });
+          });
+        };
+        add("blue", blueTeam);
+        add("red", redTeam);
+        bodies.push({ x: W / 2, y: H / 2, vx: 0, vy: 0, r: PHYS.ballRadius, m: PHYS.ballMass, team: null, num: 0, homeX: W / 2, homeY: H / 2, angle: 0 });
+        return { bodies, ballIndex: bodies.length - 1 };
+      }
+      function resetPositions(state) {
+        state.goal = null;
+        for (const b of state.bodies) {
+          b.x = b.homeX;
+          b.y = b.homeY;
+          b.vx = 0;
+          b.vy = 0;
+        }
+      }
+      function ballOf(state) {
+        return state.bodies[state.ballIndex];
+      }
+      function collideWall(b, x1, y1, x2, y2, hooks) {
+        const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+        let t = ((b.x - x1) * dx + (b.y - y1) * dy) / len2;
+        t = Math.max(0, Math.min(1, t));
+        const cx = x1 + dx * t, cy = y1 + dy * t;
+        let nx = b.x - cx, ny = b.y - cy;
+        const d = Math.sqrt(nx * nx + ny * ny);
+        if (d >= b.r || d === 0) return;
+        nx /= d;
+        ny /= d;
+        b.x = cx + nx * b.r;
+        b.y = cy + ny * b.r;
+        const vn = b.vx * nx + b.vy * ny;
+        if (vn < 0) {
+          b.vx -= (1 + PHYS.wallBounce) * vn * nx;
+          b.vy -= (1 + PHYS.wallBounce) * vn * ny;
+          if (hooks && hooks.wall) hooks.wall(b, -vn);
+        }
+      }
+      function collideBodies(a, b, hooks) {
+        let nx = b.x - a.x, ny = b.y - a.y;
+        const d = Math.sqrt(nx * nx + ny * ny), minD = a.r + b.r;
+        if (d >= minD || d === 0) return;
+        nx /= d;
+        ny /= d;
+        const overlap = minD - d, total = a.m + b.m;
+        a.x -= nx * overlap * (b.m / total);
+        a.y -= ny * overlap * (b.m / total);
+        b.x += nx * overlap * (a.m / total);
+        b.y += ny * overlap * (a.m / total);
+        const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (rv > 0) return;
+        const j = -(1 + PHYS.discBounce) * rv / (1 / a.m + 1 / b.m);
+        a.vx -= j / a.m * nx;
+        a.vy -= j / a.m * ny;
+        b.vx += j / b.m * nx;
+        b.vy += j / b.m * ny;
+        if (hooks && hooks.hit) hooks.hit(a, b, -rv, a.x + nx * a.r, a.y + ny * a.r);
+      }
+      const STOP_SPEED = 6;
+      function step(state, dt, hooks) {
+        const decay = Math.exp(-PHYS.friction * dt), netDecay = Math.exp(-PHYS.netDamp * dt);
+        const bs = state.bodies;
+        for (const b of bs) {
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+          if (sp < STOP_SPEED) {
+            b.vx = 0;
+            b.vy = 0;
+            continue;
+          }
+          const inNet = b.y < 0 || b.y > H;
+          const k = (inNet ? netDecay : decay) * Math.max(0, 1 - PHYS.rollDecel * dt / sp);
+          b.vx *= k;
+          b.vy *= k;
+        }
+        for (let i = 0; i < bs.length; i++) for (let k = i + 1; k < bs.length; k++) collideBodies(bs[i], bs[k], hooks);
+        for (const b of bs) for (const w of WALLS) collideWall(b, w[0], w[1], w[2], w[3], hooks);
+        if (!state.goal) {
+          const ball = bs[state.ballIndex];
+          if (ball.y + ball.r < 0) state.goal = "blue";
+          else if (ball.y - ball.r > H) state.goal = "red";
+        }
+      }
+      function allStopped(state) {
+        return state.bodies.every((b) => b.vx === 0 && b.vy === 0);
+      }
+      function checkGoal(state) {
+        if (state.goal) return state.goal;
+        const ball = ballOf(state);
+        if (ball.y + ball.r < 0) return "blue";
+        if (ball.y - ball.r > H) return "red";
+        return null;
+      }
+      function returnDiscsFromGoals(state) {
+        const moved = [];
+        for (const b of state.bodies) {
+          if (b.team === null || b.y >= 0 && b.y <= H) continue;
+          const free = (x, y) => x > b.r && x < W - b.r && y > b.r && y < H - b.r && state.bodies.every((o) => o === b || Math.hypot(o.x - x, o.y - y) > o.r + b.r + 4);
+          let tx = b.homeX, ty = b.homeY;
+          if (!free(tx, ty)) {
+            outer: for (let rad = 20; rad < 400; rad += 15)
+              for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
+                const x = b.homeX + Math.cos(a) * rad, y = b.homeY + Math.sin(a) * rad;
+                if (free(x, y)) {
+                  tx = x;
+                  ty = y;
+                  break outer;
+                }
+              }
+          }
+          b.x = tx;
+          b.y = ty;
+          b.vx = 0;
+          b.vy = 0;
+          moved.push(b);
+        }
+        return moved;
+      }
+      const SIM_DT = 1 / 240;
+      function simulateToRest(state, maxSeconds) {
+        const n = Math.ceil((maxSeconds || 8) / SIM_DT);
+        for (let i = 0; i < n; i++) {
+          step(state, SIM_DT);
+          const g = checkGoal(state);
+          if (g) return g;
+          if (i % 8 === 0 && allStopped(state)) return null;
+        }
+        for (const b of state.bodies) {
+          b.vx = 0;
+          b.vy = 0;
+        }
+        return checkGoal(state);
+      }
+      function shotVelocity(body, dx, dy) {
+        const len = Math.sqrt(dx * dx + dy * dy) || 1;
+        const frac = Math.min(len, PHYS.maxDrag) / PHYS.maxDrag;
+        const sp = Math.pow(frac, PHYS.powerCurve) * maxSpeedFor(body.power);
+        return { vx: -dx / len * sp, vy: -dy / len * sp, frac };
+      }
+      function clampShot(body, vx, vy) {
+        const sp = Math.sqrt(vx * vx + vy * vy), max = maxSpeedFor(body.power);
+        if (!isFinite(sp) || sp === 0) return null;
+        const k = sp > max ? max / sp : 1;
+        return { vx: vx * k, vy: vy * k };
+      }
+      function snapshot(state) {
+        return state.bodies.map((b) => [Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100]);
+      }
+      function applySnapshot(state, snap) {
+        state.goal = null;
+        snap.forEach((p, i) => {
+          const b = state.bodies[i];
+          if (b) {
+            b.x = p[0];
+            b.y = p[1];
+            b.vx = 0;
+            b.vy = 0;
+          }
+        });
+      }
+      function cloneState(state) {
+        return { ballIndex: state.ballIndex, bodies: state.bodies.map((b) => Object.assign({}, b)) };
+      }
+      const AI_LEVELS = [{ noise: 0.1, pickTop: 6 }, { noise: 0.045, pickTop: 3 }, { noise: 0.015, pickTop: 1 }];
+      function aiEvaluate(state, team, idx, vx, vy) {
+        const s = cloneState(state);
+        s.bodies[idx].vx = vx;
+        s.bodies[idx].vy = vy;
+        const ball = ballOf(s);
+        const startBall = { x: ball.x, y: ball.y };
+        const goal = simulateToRest(s, 3);
+        const attackDown = team === "red";
+        if (goal === team) return 1e5;
+        if (goal && goal !== team) return -1e5;
+        const progress = attackDown ? ball.y : H - ball.y;
+        const targetY = attackDown ? H : 0;
+        let score = progress * 2 - Math.hypot(ball.x - W / 2, ball.y - targetY);
+        const ownGoalY = attackDown ? 0 : H;
+        if (Math.abs(ball.y - ownGoalY) < 180 && Math.abs(ball.x - W / 2) < 200) score -= 600;
+        if (Math.hypot(ball.x - startBall.x, ball.y - startBall.y) < 1) score -= 300;
+        const own = s.bodies[idx];
+        if (own.y < 0 || own.y > H) score -= 150;
+        return score;
+      }
+      function aiCandidates(state, team, idx) {
+        const d = state.bodies[idx], ball = ballOf(state), out = [];
+        const ty = team === "red" ? H + 20 : -20;
+        const targets = [[W / 2, ty], [GX1 + 35, ty], [GX2 - 35, ty]];
+        const dirs = [];
+        for (const [tx, tyy] of targets) {
+          let gx = tx - ball.x, gy = tyy - ball.y;
+          const gl = Math.hypot(gx, gy) || 1;
+          gx /= gl;
+          gy /= gl;
+          const cx = ball.x - gx * (ball.r + d.r - 2), cy = ball.y - gy * (ball.r + d.r - 2);
+          dirs.push(Math.atan2(cy - d.y, cx - d.x));
+        }
+        dirs.push(Math.atan2(ball.y - d.y, ball.x - d.x));
+        const max = maxSpeedFor(d.power);
+        for (const base of dirs) for (const off of [-0.04, 0, 0.04]) for (const p of [0.6, 1]) out.push({ idx, a: base + off, p, max });
+        return out;
+      }
+      function aiPick(cands, level) {
+        const lvl = AI_LEVELS[level] || AI_LEVELS[1];
+        cands.sort((x, y) => y.s - x.s);
+        const pool = cands.slice(0, Math.max(1, lvl.pickTop));
+        const pick = Object.assign({}, pool[Math.floor(Math.random() * pool.length)]);
+        pick.a += (Math.random() - 0.5) * 2 * lvl.noise;
+        pick.p = Math.min(1, Math.max(0.35, pick.p + (Math.random() - 0.5) * lvl.noise));
+        pick.vx = Math.cos(pick.a) * pick.p * pick.max;
+        pick.vy = Math.sin(pick.a) * pick.p * pick.max;
+        return pick;
+      }
+      return {
+        W,
+        H,
+        GOAL_W,
+        GOAL_D,
+        GX1,
+        GX2,
+        PHYS,
+        WALLS,
+        FORMATIONS,
+        DEFAULT_FORMATION,
+        DEFAULT_POWER,
+        maxSpeedFor,
+        validLayout,
+        createState,
+        resetPositions,
+        ballOf,
+        step,
+        allStopped,
+        checkGoal,
+        returnDiscsFromGoals,
+        simulateToRest,
+        shotVelocity,
+        clampShot,
+        snapshot,
+        applySnapshot,
+        cloneState,
+        aiEvaluate,
+        aiCandidates,
+        aiPick,
+        AI_LEVELS
+      };
+    });
+  }
+});
+
+// server/src/db.js
+var require_db = __commonJS({
+  "server/src/db.js"(exports, module) {
+    var { DatabaseSync } = require_sqlite_do();
+    var CF = !!globalThis.__GS_STORAGE;
+    var db;
+    if (CF) db = new DatabaseSync();
+    else {
+      const fs = require_empty(), path = require_empty();
+      const DB_PATH = process.env.DB_PATH || path.join(__dirname, "..", "data", "golstar.db");
+      fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+      db = new DatabaseSync(DB_PATH);
+      db.exec("PRAGMA journal_mode = WAL");
+      db.exec("PRAGMA foreign_keys = ON");
+      db.exec("PRAGMA busy_timeout = 3000");
+    }
+    var txDepth = 0;
+    if (CF) db.transaction = (fn) => (...args) => db.transactionSync(() => fn(...args));
+    else db.transaction = (fn) => (...args) => {
+      const sp = "sp" + txDepth;
+      db.exec(txDepth ? `SAVEPOINT ${sp}` : "BEGIN");
+      txDepth++;
+      try {
+        const r = fn(...args);
+        txDepth--;
+        db.exec(txDepth ? `RELEASE ${sp}` : "COMMIT");
+        return r;
+      } catch (e) {
+        txDepth--;
+        db.exec(txDepth ? `ROLLBACK TO ${sp}; RELEASE ${sp}` : "ROLLBACK");
+        throw e;
+      }
+    };
+    db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,                 -- \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645 (\u0634\u0646\u0627\u0633\u0647 \u0627\u0635\u0644\u06CC)
+  first_name TEXT, username TEXT,
+  team_name TEXT UNIQUE COLLATE NOCASE,
+  balance REAL NOT NULL DEFAULT 0,        -- \u0645\u0648\u062C\u0648\u062F\u06CC \u0628\u0647 \u2B50
+  xp REAL NOT NULL DEFAULT 0,             -- \u0645\u062C\u0645\u0648\u0639 \u0648\u0627\u0631\u06CC\u0632 + \u062E\u0631\u06CC\u062F \u0627\u0632 \u0627\u0631\u062A\u0642\u0627\u06CC \u062A\u06CC\u0645
+  formation TEXT NOT NULL DEFAULT '1-2-2',
+  equip TEXT NOT NULL DEFAULT '[null,null,null,null,null]',  -- \u06A9\u0627\u0631\u0627\u06A9\u062A\u0631 \u0647\u0631 \u0645\u0647\u0631\u0647
+  games INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0,
+  goals_for INTEGER NOT NULL DEFAULT 0, goals_against INTEGER NOT NULL DEFAULT 0,
+  deposited REAL NOT NULL DEFAULT 0, withdrawn REAL NOT NULL DEFAULT 0, prize_won REAL NOT NULL DEFAULT 0, spent_shop REAL NOT NULL DEFAULT 0,
+  banned INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, last_seen INTEGER
+);
+CREATE TABLE IF NOT EXISTS tx (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  type TEXT NOT NULL,          -- deposit | withdraw | entry | prize | refund | shop | admin
+  amount REAL NOT NULL,        -- \u0645\u062B\u0628\u062A = \u0627\u0641\u0632\u0627\u06CC\u0634 \u0645\u0648\u062C\u0648\u062F\u06CC
+  note TEXT, ref TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tx_user ON tx(user_id, id);
+CREATE TABLE IF NOT EXISTS deposits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  method TEXT NOT NULL,        -- usdt_trc20 | usdt_bep20 | trx | tg_stars | gateway_<name>
+  amount_src REAL NOT NULL,    -- \u0645\u0628\u0644\u063A \u062F\u0631 \u0627\u0631\u0632 \u0645\u0628\u062F\u0623 (USDT / TRX / Telegram Stars / \u062A\u0648\u0645\u0627\u0646)
+  stars REAL NOT NULL,         -- \u0645\u0628\u0644\u063A \u0645\u0639\u0627\u062F\u0644 \u0628\u0647 \u2B50
+  txid TEXT UNIQUE,            -- \u0647\u0634 \u062A\u0631\u0627\u06A9\u0646\u0634 / \u0634\u0646\u0627\u0633\u0647 \u067E\u0631\u062F\u0627\u062E\u062A
+  status TEXT NOT NULL DEFAULT 'pending',  -- pending | approved | rejected
+  admin_id INTEGER, note TEXT,
+  created_at INTEGER NOT NULL, decided_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  method TEXT NOT NULL,        -- usdt_trc20 | usdt_bep20 | card
+  stars REAL NOT NULL, amount_out REAL NOT NULL, currency TEXT NOT NULL,
+  dest TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',  -- pending | paid | rejected
+  admin_id INTEGER, ref TEXT,
+  created_at INTEGER NOT NULL, decided_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS gateway_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  provider TEXT NOT NULL, amount_toman INTEGER NOT NULL, stars REAL NOT NULL,
+  authority TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'pending', ref TEXT,
+  created_at INTEGER NOT NULL, decided_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,          -- character | formation | emoji
+  name TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',   -- character: {image, power} | formation: {pts} | emoji: {e}
+  price REAL NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  sale_open INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS inventory (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  item_id INTEGER NOT NULL REFERENCES items(id),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  mode TEXT NOT NULL, entry REAL NOT NULL DEFAULT 0, tourney_id INTEGER,
+  p1 INTEGER, p2 INTEGER, winner INTEGER, score TEXT, reason TEXT,
+  created_at INTEGER NOT NULL, finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS tourneys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry REAL NOT NULL, status TEXT NOT NULL, players TEXT NOT NULL, rounds TEXT NOT NULL,
+  level_min INTEGER, level_max INTEGER, pool REAL,
+  created_at INTEGER NOT NULL, finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS admins (
+  user_id INTEGER PRIMARY KEY,
+  role TEXT NOT NULL,          -- owner | manager | finance | support | content
+  perms TEXT NOT NULL,         -- JSON: ["users","finance","shop","settings","admins","stats"]
+  added_by INTEGER, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS welcome_log ( user_id INTEGER PRIMARY KEY, amount REAL NOT NULL, created_at INTEGER NOT NULL );   -- \u0647\u062F\u06CC\u0647 \u062E\u0648\u0634\u200C\u0622\u0645\u062F: \u0647\u0631 \u0622\u06CC\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645 \u0641\u0642\u0637 \u06CC\u06A9\u200C\u0628\u0627\u0631 (\u062D\u062A\u06CC \u0628\u0639\u062F \u0627\u0632 \u062D\u0630\u0641 \u062D\u0633\u0627\u0628)
+CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  by_user INTEGER, in_game INTEGER NOT NULL DEFAULT 1, via_bot INTEGER NOT NULL DEFAULT 0, target INTEGER, bot_count INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'system',
+  created_at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, id);
+CREATE TABLE IF NOT EXISTS admin_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id INTEGER NOT NULL, action TEXT NOT NULL, data TEXT, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings ( key TEXT PRIMARY KEY, value TEXT NOT NULL );
+CREATE TABLE IF NOT EXISTS avatars ( user_id INTEGER PRIMARY KEY, data BLOB NOT NULL, updated_at INTEGER NOT NULL );
+CREATE TABLE IF NOT EXISTS room_queue ( user_id INTEGER PRIMARY KEY, entry REAL NOT NULL, created_at INTEGER NOT NULL );
+CREATE TABLE IF NOT EXISTS spin_log ( id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, idx INTEGER NOT NULL, stars REAL NOT NULL, budget_after REAL, created_at INTEGER NOT NULL );
+CREATE INDEX IF NOT EXISTS idx_spin_user ON spin_log(user_id, id);
+CREATE TABLE IF NOT EXISTS security_events ( id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ip TEXT, kind TEXT NOT NULL, severity INTEGER NOT NULL, data TEXT, created_at INTEGER NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0 );
+CREATE INDEX IF NOT EXISTS idx_sec_time ON security_events(created_at);
+`);
+    var cols = (t) => db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all().map((c2) => c2.name);
+    if (!cols("users").includes("emblem")) db.exec("ALTER TABLE users ADD COLUMN emblem TEXT NOT NULL DEFAULT 'star'");
+    if (!cols("users").includes("avatar")) db.exec("ALTER TABLE users ADD COLUMN avatar TEXT");
+    if (!cols("users").includes("ref_by")) db.exec("ALTER TABLE users ADD COLUMN ref_by INTEGER");
+    if (!cols("users").includes("last_spin")) db.exec("ALTER TABLE users ADD COLUMN last_spin INTEGER NOT NULL DEFAULT 0");
+    if (!cols("users").includes("spins")) db.exec("ALTER TABLE users ADD COLUMN spins INTEGER NOT NULL DEFAULT 0");
+    if (!cols("users").includes("deleted_at")) db.exec("ALTER TABLE users ADD COLUMN deleted_at INTEGER");
+    if (!cols("users").includes("ann_seen")) db.exec("ALTER TABLE users ADD COLUMN ann_seen INTEGER NOT NULL DEFAULT 0");
+    if (!cols("users").includes("ref_ok")) db.exec("ALTER TABLE users ADD COLUMN ref_ok INTEGER NOT NULL DEFAULT 0");
+    if (!cols("users").includes("ref_paid")) db.exec("ALTER TABLE users ADD COLUMN ref_paid INTEGER NOT NULL DEFAULT 0");
+    if (!cols("users").includes("spin_progress")) db.exec("ALTER TABLE users ADD COLUMN spin_progress INTEGER NOT NULL DEFAULT 0");
+    if (!cols("matches").includes("fee")) db.exec("ALTER TABLE matches ADD COLUMN fee REAL NOT NULL DEFAULT 0");
+    if (!cols("tourneys").includes("fee")) db.exec("ALTER TABLE tourneys ADD COLUMN fee REAL NOT NULL DEFAULT 0");
+    var DEFAULT_SETTINGS = {
+      toman_per_star: 5e3,
+      // هر ⭐ = 5000 تومان
+      usdt_toman: 1e5,
+      // قیمت هر USDT به تومان (ادمین به‌روز می‌کند)
+      trx_toman: 25e3,
+      // قیمت هر TRX به تومان
+      tg_stars_per_star: 4,
+      // چند Telegram Star = یک ⭐ بازی
+      rooms: [50, 100, 250, 500, 1e3],
+      // ورودیه سالن‌های دونفره (⭐)
+      room_commission: 10,
+      // درصد
+      tourney_entries: [50, 250, 500, 1e3],
+      // ورودیه تورنمنت (⭐) — 4 تورنمنت
+      tourney_size: 8,
+      tourney_commission: 15,
+      // درصد
+      tourney_split: [70, 30],
+      tourney_level_span: 5,
+      // حداکثر اختلاف لول در یک تورنمنت
+      tourney_wait_minutes: 15,
+      // اگر تا این زمان پر نشود، ورودیه برمی‌گردد
+      min_deposit_stars: 10,
+      min_withdraw_stars: 100,
+      daily_withdraw_cap_stars: 2e3,
+      default_power: 60,
+      // قدرت مهره‌های بدون کاراکتر (درصد)
+      level_step: 100,
+      // لول n به ⭐ × n×(n+1)/2 از XP نیاز دارد
+      team_rename_price: 10,
+      // هزینه تغییر دوباره نام تیم (⭐)
+      report_chat: "-1005873483296",
+      // آیدی کانال/گروه گزارشات (مثل @channel یا -100...) — ربات باید ادمین آن باشد
+      welcome_bonus: 0,
+      // ستاره هدیه کاربر جدید بعد از ساخت تیم (0 = خاموش)
+      channel_url: "https://t.me/game_startel",
+      // کانال تلگرام بازی (دکمه پروفایل)
+      invite_every: 5,
+      // هر چند دعوت معتبر (استارت + یک بازی آنلاین) یک جایزه
+      invite_reward: 5,
+      // جایزه هر دسته دعوت (⭐) — مستقیم واریز می‌شود
+      xp_per_game: 5,
+      // XP هر بازی آنلاین کامل (سالن یا تورنمنت)
+      xp_per_win: 10,
+      // XP اضافه برای برد
+      wallet_usdt_trc20: "TSY1eLhqeTLvsMB9fZYCJUKmoAvK5MRTER",
+      wallet_usdt_bep20: "0xc062d9df71683841c340b41412e21be7d0552a90",
+      wallet_trx: "TSY1eLhqeTLvsMB9fZYCJUKmoAvK5MRTER",
+      gateway_active: "none",
+      // none | zarinpal | zibal | nextpay | generic
+      gateway_zarinpal_merchant: "",
+      gateway_zibal_merchant: "",
+      gateway_nextpay_api_key: "",
+      gateway_generic_request_url: "",
+      // درگاه عمومی: آدرس ساخت پرداخت
+      gateway_generic_api_key: "",
+      gateway_generic_webhook_secret: "",
+      emoji_sale_open: false,
+      turn_seconds: 15,
+      emoji_cooldown_seconds: 30,
+      disconnect_grace_seconds: 60,
+      match_seconds: 180,
+      // چرخ شانس رایگان روزانه: 8 خانه (⭐ هر خانه، 0 = پوچ) و شانس نسبی هر خانه
+      spin_enabled: true,
+      spin_games: 5,
+      spin_requires_deposit: false,
+      spin_prizes: [0, 0.2, 0.5, 1, 0.2, 2, 0, 5],
+      spin_weights: [30, 20, 15, 8, 15, 4, 7, 1]
+    };
+    db.exec("DELETE FROM settings WHERE key IN ('goals_to_win', 'spin_hours')");
+    {
+      const r = db.prepare("SELECT value FROM settings WHERE key = 'channel_url'").get();
+      if (r && !/^"https:\/\/t\.me\//.test(r.value)) db.prepare("UPDATE settings SET value = ? WHERE key = 'channel_url'").run(JSON.stringify("https://t.me/game_startel"));
+    }
+    {
+      if (!db.prepare("SELECT 1 FROM settings WHERE key = 'spin_nodep_v1'").get()) {
+        db.prepare("INSERT INTO settings (key, value) VALUES ('spin_requires_deposit', 'false') ON CONFLICT(key) DO UPDATE SET value = 'false'").run();
+        db.prepare("INSERT INTO settings (key, value) VALUES ('spin_nodep_v1', 'true')").run();
+      }
+    }
+    {
+      const r = db.prepare("SELECT value FROM settings WHERE key = 'spin_prizes'").get();
+      if (r && r.value === JSON.stringify([0, 0.2, 0.5, 1, 0.2, 2, 0.5, 5])) db.prepare("UPDATE settings SET value = ? WHERE key = 'spin_prizes'").run(JSON.stringify([0, 0.2, 0.5, 1, 0.2, 2, 0, 5]));
+    }
+    try {
+      const te = db.prepare("SELECT value FROM settings WHERE key = 'tourney_entries'").get();
+      if (te && te.value === "[50,250,1000]") db.prepare("UPDATE settings SET value = '[50,250,500,1000]' WHERE key = 'tourney_entries'").run();
+    } catch (e) {
+    }
+    var insSetting = db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)");
+    for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, JSON.stringify(v));
+    function getSetting(key) {
+      const r = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
+      return r ? JSON.parse(r.value) : DEFAULT_SETTINGS[key];
+    }
+    function allSettings() {
+      const out = {};
+      for (const r of db.prepare("SELECT key, value FROM settings").all()) out[r.key] = JSON.parse(r.value);
+      return out;
+    }
+    function setSetting(key, value) {
+      db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+    }
+    if (!db.prepare("SELECT 1 FROM items LIMIT 1").get()) {
+      const now = Date.now();
+      const ins = db.prepare("INSERT INTO items (kind, name, data, price, active, sale_open, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+      [["1-2-2", 0], ["2-1-2", 0], ["1-1-3", 0], ["3-1-1", 0]].forEach(([n], i) => {
+        const E = require_engine();
+        ins.run("formation", n, JSON.stringify({ pts: E.FORMATIONS[n].pts, free: true }), 0, 1, 1, i, now);
+      });
+      ins.run("formation", "2-2-1", JSON.stringify({ pts: [[0.32, 100], [0.68, 100], [0.3, 240], [0.7, 240], [0.5, 380]] }), 150, 1, 1, 10, now);
+      ins.run("formation", "1-3-1", JSON.stringify({ pts: [[0.5, 80], [0.18, 230], [0.5, 210], [0.82, 230], [0.5, 380]] }), 250, 1, 1, 11, now);
+      ins.run("formation", "0-2-3", JSON.stringify({ pts: [[0.35, 160], [0.65, 160], [0.18, 340], [0.5, 360], [0.82, 340]] }), 400, 1, 1, 12, now);
+      ["\u{1F62C}", "\u{1F44D}", "\u26A1", "\u{1F44E}", "Oops"].forEach((e, i) => ins.run("emoji", e, JSON.stringify({ e, free: true }), 0, 1, 1, i, now));
+      ["\u{1F48B}", "\u{1F635}\u200D\u{1F4AB}", "\u{1F4A6}", "\u{1F973}", "\u{1F47A}", "\u{1F383}", "\u{1F921}", "\u{1F484}", "\u{1F5E3}"].forEach((e, i) => ins.run("emoji", e, JSON.stringify({ e }), 30, 1, 0, 10 + i, now));
+    }
+    var avatars = {
+      save: (id, buf) => db.prepare("INSERT INTO avatars (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at").run(id, buf, Date.now()),
+      remove: (id) => db.prepare("DELETE FROM avatars WHERE user_id = ?").run(id),
+      get: (id) => {
+        const r = db.prepare("SELECT data FROM avatars WHERE user_id = ?").get(id);
+        return r ? r.data : null;
+      }
+    };
+    module.exports = { avatars, db, getSetting, allSettings, setSetting, DEFAULT_SETTINGS };
+  }
+});
+
+// server/src/core.js
+var require_core = __commonJS({
+  "server/src/core.js"(exports, module) {
+    var { db, getSetting } = require_db();
+    var E = require_engine();
+    var r2 = (n) => Math.round(n * 100) / 100;
+    var now = () => Date.now();
+    var TEAM_RE = /^[A-Za-z0-9]{4,16}$/;
+    function getUser(id) {
+      return db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+    }
+    var hooks = { report: null };
+    var tehranStamp = (ts) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
+      return `${p.year}/${p.month}/${p.day} - ${p.hour}:${p.minute}`;
+    };
+    function reportNewUser(tg) {
+      try {
+        const chat = String(getSetting("report_chat") || "").trim();
+        if (!chat || !hooks.report) return;
+        const total = db.prepare("SELECT COUNT(*) n FROM users").get().n;
+        const name = [tg.first_name, tg.last_name].filter(Boolean).join(" ") || "\u2014";
+        const text = `\u{1F195} \u06A9\u0627\u0631\u0628\u0631 \u062C\u062F\u06CC\u062F
+\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504
+\u{1F464} \u06A9\u0627\u0631\u0628\u0631: ${tg.id}${tg.username ? " | @" + tg.username : ""}
+\u25AB\uFE0F \u0646\u0627\u0645: ${name}
+\u25AB\uFE0F \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646: ${total}
+\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504\u2504
+\u{1F552} ${tehranStamp(now())}  #\u06A9\u0627\u0631\u0628\u0631`;
+        Promise.resolve(hooks.report(chat, text)).catch((e) => console.warn("[report] failed:", e && e.message));
+      } catch (e) {
+        console.warn("[report]", e && e.message);
+      }
+    }
+    function upsertFromTelegram(tg, refBy) {
+      const u = getUser(tg.id);
+      if (!u) {
+        const ref = refBy && refBy !== tg.id && getUser(refBy) ? refBy : null;
+        db.prepare("INSERT INTO users (id, first_name, username, created_at, last_seen, ref_by) VALUES (?, ?, ?, ?, ?, ?)").run(tg.id, tg.first_name || "", tg.username || null, now(), now(), ref);
+        if (ref) addMessage(ref, `\u{1F91D} ${tg.first_name || "\u06CC\u06A9 \u062F\u0648\u0633\u062A"} \u0628\u0627 \u0644\u06CC\u0646\u06A9 \u062F\u0639\u0648\u062A \u062A\u0648 \u0648\u0627\u0631\u062F Gol Star \u0634\u062F!`, "invite");
+        reportNewUser(tg);
+      } else {
+        db.prepare("UPDATE users SET first_name = ?, username = ?, last_seen = ? WHERE id = ?").run(tg.first_name || u.first_name, tg.username || null, now(), tg.id);
+      }
+      return getUser(tg.id);
+    }
+    function levelInfo(xp) {
+      const step = getSetting("level_step") || 100;
+      let n = 0;
+      while (step * (n + 1) * (n + 2) / 2 <= xp) n++;
+      const cur = step * n * (n + 1) / 2, next = step * (n + 1) * (n + 2) / 2;
+      return { level: n, xp: r2(xp), levelStart: cur, nextLevelXp: next };
+    }
+    var _credit = db.prepare("UPDATE users SET balance = round(balance + ?, 2) WHERE id = ?");
+    var _debit = db.prepare("UPDATE users SET balance = round(balance - ?, 2) WHERE id = ? AND balance >= ? - 0.000001");
+    var _tx = db.prepare("INSERT INTO tx (user_id, type, amount, note, ref, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+    function credit(userId, amount, type, note, ref) {
+      amount = r2(amount);
+      if (!(amount > 0)) return;
+      _credit.run(amount, userId);
+      _tx.run(userId, type, amount, note || null, ref || null, now());
+    }
+    function debit(userId, amount, type, note, ref) {
+      amount = r2(amount);
+      if (!(amount > 0)) return false;
+      const r = _debit.run(amount, userId, amount);
+      if (r.changes !== 1) return false;
+      _tx.run(userId, type, -amount, note || null, ref || null, now());
+      return true;
+    }
+    var creditTx = db.transaction(credit);
+    var debitTx = db.transaction(debit);
+    function addXp(userId, amount) {
+      db.prepare("UPDATE users SET xp = round(xp + ?, 2) WHERE id = ?").run(r2(amount), userId);
+    }
+    function ownedItemIds(userId) {
+      return new Set(db.prepare("SELECT item_id FROM inventory WHERE user_id = ?").all(userId).map((r) => r.item_id));
+    }
+    function itemById(id) {
+      const it = db.prepare("SELECT * FROM items WHERE id = ?").get(id);
+      if (it) it.data = JSON.parse(it.data || "{}");
+      return it;
+    }
+    function listItems(kind, includeInactive) {
+      const rows = db.prepare(`SELECT * FROM items WHERE kind = ? ${includeInactive ? "" : "AND active = 1"} ORDER BY sort, id`).all(kind);
+      rows.forEach((r) => {
+        r.data = JSON.parse(r.data || "{}");
+      });
+      return rows;
+    }
+    function formationAvailable(userId, name) {
+      const f = db.prepare("SELECT * FROM items WHERE kind = 'formation' AND name = ? AND active = 1").get(name);
+      if (!f) return null;
+      f.data = JSON.parse(f.data || "{}");
+      if (f.price > 0 && !f.data.free && !ownedItemIds(userId).has(f.id)) return null;
+      return f;
+    }
+    function teamConfig(userId) {
+      const u = getUser(userId);
+      const def = getSetting("default_power") || E.DEFAULT_POWER;
+      let pts = E.FORMATIONS[E.DEFAULT_FORMATION].pts;
+      const f = u && formationAvailable(userId, u.formation);
+      if (f && E.validLayout(f.data.pts)) pts = f.data.pts;
+      const equip = u ? JSON.parse(u.equip || "[]") : [];
+      const owned = u ? ownedItemIds(userId) : /* @__PURE__ */ new Set();
+      const powers = [], chars = [];
+      for (let i = 0; i < 5; i++) {
+        const it = equip[i] && owned.has(equip[i]) ? itemById(equip[i]) : null;
+        if (it && it.kind === "character" && it.active) {
+          powers.push(Math.max(1, Math.min(100, +it.data.power || def)));
+          chars.push({ id: it.id, name: it.name, image: it.data.image || null });
+        } else {
+          powers.push(def);
+          chars.push(null);
+        }
+      }
+      return { pts, powers, chars, formation: u ? u.formation : E.DEFAULT_FORMATION };
+    }
+    var EMBLEMS = ["star", "crown", "bolt", "flame", "shield", "diamond", "chevron", "sun", "moon"];
+    function publicUser(u) {
+      if (!u) return null;
+      const lv = levelInfo(u.xp);
+      return {
+        id: u.id,
+        first_name: u.first_name,
+        username: u.username,
+        team_name: u.team_name,
+        emblem: u.emblem || "star",
+        avatar: u.avatar || null,
+        last_spin: u.last_spin || 0,
+        spins: u.spins || 0,
+        spin_progress: u.spin_progress || 0,
+        balance: r2(u.balance),
+        ...lv,
+        formation: u.formation,
+        equip: JSON.parse(u.equip || "[]"),
+        stats: {
+          games: u.games,
+          wins: u.wins,
+          losses: u.losses,
+          goals_for: u.goals_for,
+          goals_against: u.goals_against,
+          prize_won: r2(u.prize_won),
+          invites: db.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ?").get(u.id).n
+        },
+        has_deposit: u.deposited > 0,
+        banned: !!u.banned
+      };
+    }
+    function addMessage(userId, text, kind = "system") {
+      db.prepare("INSERT INTO messages (user_id, text, kind, created_at) VALUES (?, ?, ?, ?)").run(userId, String(text), kind, now());
+    }
+    function qualifyInvite(uid) {
+      const u = getUser(uid);
+      if (!u || !u.ref_by || u.ref_ok) return;
+      db.prepare("UPDATE users SET ref_ok = 1 WHERE id = ?").run(uid);
+      const r = getUser(u.ref_by);
+      if (!r) return;
+      const every = Math.max(1, Math.round(+getSetting("invite_every") || 5)), amt = r2(+getSetting("invite_reward") || 0);
+      const ok = db.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ? AND ref_ok = 1").get(r.id).n;
+      const due = Math.floor(ok / every) - (r.ref_paid || 0);
+      if (due > 0 && amt > 0) {
+        db.prepare("UPDATE users SET ref_paid = ref_paid + ? WHERE id = ?").run(due, r.id);
+        credit(r.id, amt * due, "bonus", `\u062C\u0627\u06CC\u0632\u0647 ${every} \u062F\u0639\u0648\u062A \u0645\u0639\u062A\u0628\u0631`, "invite");
+        addMessage(r.id, `\u{1F381} \u062A\u0628\u0631\u06CC\u06A9! ${ok} \u062F\u0648\u0633\u062A\u062A \u0648\u0627\u0631\u062F \u0628\u0627\u0632\u06CC \u0634\u062F\u0646\u062F \u0648 ${r2(amt * due)} \u2B50 \u062C\u0627\u06CC\u0632\u0647 \u062F\u0639\u0648\u062A \u06AF\u0631\u0641\u062A\u06CC.`, "invite");
+      } else addMessage(r.id, `\u2705 ${u.first_name || "\u062F\u0648\u0633\u062A\u062A"} \u0627\u0648\u0644\u06CC\u0646 \u0628\u0627\u0632\u06CC\u200C\u0627\u0634 \u0631\u0627 \u0627\u0646\u062C\u0627\u0645 \u062F\u0627\u062F\u061B \u062F\u0639\u0648\u062A \u0645\u0639\u062A\u0628\u0631 \u0634\u062F (${ok % every}/${every}).`, "invite");
+    }
+    function activeAnnouncements(userId) {
+      return db.prepare("SELECT id, text, created_at FROM announcements WHERE deleted = 0 AND in_game = 1 AND expires_at > ? AND (target IS NULL OR target = ?) ORDER BY id DESC LIMIT 20").all(now(), userId);
+    }
+    function unreadCount(userId) {
+      const own = db.prepare("SELECT COUNT(*) n FROM messages WHERE user_id = ? AND read = 0").get(userId).n;
+      const u = getUser(userId), seen = u && u.ann_seen || 0;
+      return own + activeAnnouncements(userId).filter((a) => a.id > seen).length;
+    }
+    module.exports = {
+      hooks,
+      tehranStamp,
+      addMessage,
+      unreadCount,
+      activeAnnouncements,
+      qualifyInvite,
+      EMBLEMS,
+      r2,
+      now,
+      TEAM_RE,
+      getUser,
+      upsertFromTelegram,
+      levelInfo,
+      credit,
+      debit,
+      creditTx,
+      debitTx,
+      addXp,
+      ownedItemIds,
+      itemById,
+      listItems,
+      formationAvailable,
+      teamConfig,
+      publicUser
+    };
+  }
+});
+
+// cloudflare/shims/crypto.mjs
+var crypto_exports = {};
+__export(crypto_exports, {
+  default: () => crypto_default
+});
+import * as node_crypto_star from "node:crypto";
+import * as c from "node:crypto";
+var crypto_default;
+var init_crypto = __esm({
+  "cloudflare/shims/crypto.mjs"() {
+    __reExport(crypto_exports, node_crypto_star);
+    crypto_default = c;
+  }
+});
+
+// server/src/security.js
+var require_security = __commonJS({
+  "server/src/security.js"(exports, module) {
+    "use strict";
+    var { db } = require_db();
+    var buckets = /* @__PURE__ */ new Map();
+    function hit(key, limit, windowMs) {
+      const now = Date.now();
+      let b = buckets.get(key);
+      if (!b || now >= b.reset) {
+        b = { n: 0, reset: now + windowMs };
+        buckets.set(key, b);
+      }
+      b.n++;
+      return b.n <= limit;
+    }
+    setInterval(() => {
+      const now = Date.now();
+      for (const [k, b] of buckets) if (now >= b.reset) buckets.delete(k);
+    }, 6e4);
+    var locks = /* @__PURE__ */ new Map();
+    var isLocked = (key) => (locks.get(key) || 0) > Date.now();
+    var lock = (key, ms) => locks.set(key, Date.now() + ms);
+    var SEV = { low: 1, medium: 2, high: 3 };
+    var lastLog = /* @__PURE__ */ new Map();
+    var notifyHigh = null;
+    function event(kind, severity, { userId = null, ip = null, data = null } = {}) {
+      const key = kind + "|" + (userId || ip || "-");
+      const now = Date.now();
+      if ((lastLog.get(key) || 0) > now - 5 * 6e4) return;
+      lastLog.set(key, now);
+      try {
+        db.prepare("INSERT INTO security_events (user_id, ip, kind, severity, data, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(userId, ip ? String(ip).slice(0, 64) : null, kind, SEV[severity] || 1, data ? JSON.stringify(data).slice(0, 1e3) : null, now);
+      } catch (e) {
+        console.error("security event failed:", e.message);
+      }
+      if (severity === "high" && notifyHigh) notifyHigh(kind, userId, data);
+    }
+    setInterval(() => {
+      const t = Date.now() - 10 * 6e4;
+      for (const [k, v] of lastLog) if (v < t) lastLog.delete(k);
+    }, 6e4);
+    function ipLimiter(req, res, next) {
+      const ip = req.ip || "unknown";
+      if (isLocked("ip:" + ip)) return res.status(429).json({ error: true, message: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627 \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u0645\u062C\u0627\u0632 \u0627\u0633\u062A\u061B \u0686\u0646\u062F \u062F\u0642\u06CC\u0642\u0647 \u0628\u0639\u062F \u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F" });
+      if (!hit("ip:" + ip, +process.env.GS_IP_LIMIT || 1200, 6e4)) {
+        lock("ip:" + ip, 5 * 6e4);
+        event("rate_limit_ip", "medium", { ip, data: { path: req.path } });
+        return res.status(429).json({ error: true, message: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627 \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u0645\u062C\u0627\u0632 \u0627\u0633\u062A\u061B \u0686\u0646\u062F \u062F\u0642\u06CC\u0642\u0647 \u0628\u0639\u062F \u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F" });
+      }
+      next();
+    }
+    var ROUTE_LIMITS = [
+      [/^\/spin$/, 20, 6e4],
+      [/^\/avatar/, 10, 10 * 6e4],
+      [/^\/deposit\//, 10, 6e4],
+      [/^\/withdraw$/, 6, 6e4],
+      [/^\/shop\/buy$/, 20, 6e4],
+      [/^\/team/, 30, 6e4],
+      [/^\/admin\/login$/, 10, 15 * 6e4]
+    ];
+    function userLimiter(req, res, next) {
+      const uid = req.user.id;
+      const adminPath = req.path.startsWith("/admin/") && req.path !== "/admin/login";
+      if (!hit((adminPath ? "adm:" : "u:") + uid, adminPath ? 1e3 : 150, 6e4)) {
+        event("rate_limit_user", "medium", { userId: uid, ip: req.ip, data: { path: req.path } });
+        return res.status(429).json({ error: true, message: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627 \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u0645\u062C\u0627\u0632 \u0627\u0633\u062A\u061B \u06A9\u0645\u06CC \u0635\u0628\u0631 \u06A9\u0646\u06CC\u062F" });
+      }
+      for (const [re, limit, win] of ROUTE_LIMITS) {
+        if (req.method !== "GET" && re.test(req.path) && !hit("u:" + uid + ":" + re.source, limit, win)) {
+          event("rate_limit_route", "medium", { userId: uid, ip: req.ip, data: { path: req.path } });
+          return res.status(429).json({ error: true, message: "\u062A\u0639\u062F\u0627\u062F \u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627\u06CC \u0627\u06CC\u0646 \u0628\u062E\u0634 \u0632\u06CC\u0627\u062F \u0627\u0633\u062A\u061B \u06A9\u0645\u06CC \u0628\u0639\u062F \u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F" });
+        }
+      }
+      next();
+    }
+    function authFailed(ip) {
+      if (!hit("authfail:" + ip, 60, 6e4)) {
+        lock("ip:" + ip, 10 * 6e4);
+        event("auth_fail_burst", "high", { ip });
+      }
+    }
+    var BACKUP_TABLES = [
+      "users",
+      "tx",
+      "deposits",
+      "withdrawals",
+      "gateway_payments",
+      "items",
+      "inventory",
+      "matches",
+      "tourneys",
+      "announcements",
+      "welcome_log",
+      "admins",
+      "messages",
+      "admin_log",
+      "settings",
+      "avatars",
+      "room_queue",
+      "spin_log",
+      "security_events"
+    ];
+    function backup() {
+      const out = { app: "golstar", version: 1, created_at: Date.now(), tables: {} };
+      for (const t of BACKUP_TABLES) {
+        let rows = [];
+        try {
+          rows = db.prepare(`SELECT * FROM ${t}`).all();
+        } catch (e) {
+          continue;
+        }
+        out.tables[t] = rows.map((r) => {
+          const o = {};
+          for (const [k, v] of Object.entries(r)) o[k] = v instanceof ArrayBuffer || ArrayBuffer.isView(v) ? { $b64: Buffer.from(v instanceof ArrayBuffer ? new Uint8Array(v) : v).toString("base64") } : v;
+          return o;
+        });
+      }
+      return out;
+    }
+    function restore(data) {
+      if (!data || data.app !== "golstar" || !data.tables) throw new Error("\u0641\u0627\u06CC\u0644 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+      db.transaction(() => {
+        for (const [table, rows] of Object.entries(data.tables)) {
+          if (!BACKUP_TABLES.includes(table)) continue;
+          db.exec(`DELETE FROM ${table}`);
+          for (const r of rows) {
+            const cols = Object.keys(r).filter((c2) => /^[a-z_0-9]+$/i.test(c2));
+            const vals = cols.map((c2) => r[c2] && typeof r[c2] === "object" && r[c2].$b64 ? Buffer.from(r[c2].$b64, "base64") : r[c2]);
+            db.prepare(`INSERT INTO ${table} (${cols.map((c2) => '"' + c2 + '"').join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(...vals);
+          }
+        }
+      })();
+      return Object.fromEntries(Object.keys(data.tables).filter((t) => BACKUP_TABLES.includes(t)).map((t) => [t, db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n]));
+    }
+    function reconcile() {
+      const rows = db.prepare(`SELECT u.id, u.team_name, u.balance, COALESCE(t.s, 0) AS ledger
+    FROM users u LEFT JOIN (SELECT user_id, SUM(amount) s FROM tx GROUP BY user_id) t ON t.user_id = u.id`).all();
+      const bad = rows.filter((r) => Math.abs(r.balance - r.ledger) > 0.011).map((r) => ({ id: r.id, team_name: r.team_name, balance: r.balance, ledger: Math.round(r.ledger * 100) / 100 }));
+      const neg = db.prepare("SELECT id, team_name, balance FROM users WHERE balance < 0").all();
+      return { users: rows.length, mismatched: bad, negative: neg, checked_at: Date.now() };
+    }
+    function checkPairing(a, b) {
+      const since = Date.now() - 24 * 36e5;
+      const n = db.prepare("SELECT COUNT(*) n FROM matches WHERE mode = 'room' AND created_at >= ? AND ((p1 = ? AND p2 = ?) OR (p1 = ? AND p2 = ?))").get(since, a, b, b, a).n;
+      if (n >= 5) event("repeat_pairing", "medium", { userId: a, data: { with: b, matches_24h: n } });
+    }
+    var ipUsers = /* @__PURE__ */ new Map();
+    function seenIp(ip, userId) {
+      if (!ip) return;
+      let m = ipUsers.get(ip);
+      if (!m) {
+        m = /* @__PURE__ */ new Map();
+        ipUsers.set(ip, m);
+      }
+      m.set(userId, Date.now());
+      const day = Date.now() - 24 * 36e5;
+      for (const [u, t] of m) if (t < day) m.delete(u);
+      if (m.size >= 4) event("multi_account_ip", "low", { ip, userId, data: { accounts: [...m.keys()].slice(0, 10) } });
+    }
+    module.exports = {
+      hit,
+      isLocked,
+      lock,
+      event,
+      ipLimiter,
+      userLimiter,
+      authFailed,
+      backup,
+      restore,
+      reconcile,
+      checkPairing,
+      seenIp,
+      setNotifyHigh: (f) => {
+        notifyHigh = f;
+      },
+      BACKUP_TABLES
+    };
+  }
+});
+
+// server/src/auth.js
+var require_auth = __commonJS({
+  "server/src/auth.js"(exports, module) {
+    var crypto = (init_crypto(), __toCommonJS(crypto_exports));
+    var { upsertFromTelegram, getUser } = require_core();
+    var MAX_AGE = 24 * 3600;
+    function verifyInitData(initData, botToken) {
+      if (!initData || !botToken) return null;
+      const params = new URLSearchParams(initData);
+      const hash = params.get("hash");
+      if (!hash) return null;
+      params.delete("hash");
+      const dataCheck = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
+      const secret = crypto.createHmac("sha256", "WebAppData").update(botToken).digest();
+      const calc = crypto.createHmac("sha256", secret).update(dataCheck).digest("hex");
+      if (calc.length !== hash.length || !crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(hash))) return null;
+      const authDate = +params.get("auth_date");
+      if (!authDate || Date.now() / 1e3 - authDate > MAX_AGE) return null;
+      try {
+        return JSON.parse(params.get("user"));
+      } catch (e) {
+        return null;
+      }
+    }
+    function authenticate(initData, devUser) {
+      let tg = verifyInitData(initData, process.env.BOT_TOKEN);
+      if (!tg && process.env.DEV_AUTH === "1" && devUser) {
+        const id = parseInt(devUser, 10);
+        if (id > 0) tg = { id, first_name: "Dev" + id, username: "dev" + id };
+      }
+      if (!tg || !tg.id) return null;
+      return upsertFromTelegram(tg);
+    }
+    function middleware(req, res, next) {
+      const u = authenticate(req.get("x-init-data"), req.get("x-dev-user"));
+      if (!u) {
+        require_security().authFailed(req.ip);
+        return res.status(401).json({ error: "auth", message: "\u0648\u0631\u0648\u062F \u0627\u0632 \u0637\u0631\u06CC\u0642 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A" });
+      }
+      if (u.banned) return res.status(403).json({ error: "banned", message: "\u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u0645\u0633\u062F\u0648\u062F \u0634\u062F\u0647 \u0627\u0633\u062A" });
+      req.user = u;
+      next();
+    }
+    module.exports = { verifyInitData, authenticate, middleware, getUser };
+  }
+});
+
+// server/src/payments.js
+var require_payments = __commonJS({
+  "server/src/payments.js"(exports, module) {
+    var crypto = (init_crypto(), __toCommonJS(crypto_exports));
+    var { db, getSetting } = require_db();
+    var { creditTx, addXp, r2, now } = require_core();
+    var PUBLIC_URL = () => (process.env.PUBLIC_URL || "").replace(/\/$/, "");
+    var callbackUrl = (provider) => `${PUBLIC_URL()}/api/pay/callback/${provider}`;
+    async function postJSON(url, body, headers) {
+      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", ...headers || {} }, body: JSON.stringify(body) });
+      return r.json();
+    }
+    async function postForm(url, body) {
+      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body) });
+      return r.json();
+    }
+    var PROVIDERS = {
+      zarinpal: {
+        async create(p) {
+          const merchant = getSetting("gateway_zarinpal_merchant");
+          const j = await postJSON("https://payment.zarinpal.com/pg/v4/payment/request.json", {
+            merchant_id: merchant,
+            amount: p.amount_toman * 10,
+            callback_url: callbackUrl("zarinpal"),
+            description: `\u0634\u0627\u0631\u0698 \u062D\u0633\u0627\u0628 Gol Star \u2014 \u06A9\u0627\u0631\u0628\u0631 ${p.user_id}`
+          });
+          if (!j.data || j.data.code !== 100) throw new Error("zarinpal: " + JSON.stringify(j.errors || j));
+          return { authority: j.data.authority, url: `https://payment.zarinpal.com/pg/StartPay/${j.data.authority}` };
+        },
+        authorityFromCallback: (q) => q.Authority,
+        okFromCallback: (q) => q.Status === "OK",
+        async verify(pay) {
+          const j = await postJSON("https://payment.zarinpal.com/pg/v4/payment/verify.json", {
+            merchant_id: getSetting("gateway_zarinpal_merchant"),
+            amount: pay.amount_toman * 10,
+            authority: pay.authority
+          });
+          const code = j.data && j.data.code;
+          return { ok: code === 100 || code === 101, ref: j.data && j.data.ref_id ? String(j.data.ref_id) : null };
+        }
+      },
+      zibal: {
+        async create(p) {
+          const j = await postJSON("https://gateway.zibal.ir/v1/request", {
+            merchant: getSetting("gateway_zibal_merchant"),
+            amount: p.amount_toman * 10,
+            callbackUrl: callbackUrl("zibal"),
+            description: `\u0634\u0627\u0631\u0698 \u062D\u0633\u0627\u0628 Gol Star \u2014 \u06A9\u0627\u0631\u0628\u0631 ${p.user_id}`,
+            orderId: String(p.id)
+          });
+          if (j.result !== 100) throw new Error("zibal: " + JSON.stringify(j));
+          return { authority: String(j.trackId), url: `https://gateway.zibal.ir/start/${j.trackId}` };
+        },
+        authorityFromCallback: (q) => q.trackId,
+        okFromCallback: (q) => q.success === "1",
+        async verify(pay) {
+          const j = await postJSON("https://gateway.zibal.ir/v1/verify", { merchant: getSetting("gateway_zibal_merchant"), trackId: +pay.authority });
+          return { ok: j.result === 100 || j.result === 201, ref: j.refNumber ? String(j.refNumber) : null };
+        }
+      },
+      nextpay: {
+        async create(p) {
+          const j = await postForm("https://nextpay.org/nx/gateway/token", {
+            api_key: getSetting("gateway_nextpay_api_key"),
+            order_id: "GS" + p.id,
+            amount: p.amount_toman * 10,
+            currency: "IRR",
+            callback_uri: callbackUrl("nextpay")
+          });
+          if (j.code !== -1) throw new Error("nextpay: " + JSON.stringify(j));
+          return { authority: j.trans_id, url: `https://nextpay.org/nx/gateway/payment/${j.trans_id}` };
+        },
+        authorityFromCallback: (q) => q.trans_id,
+        okFromCallback: () => true,
+        async verify(pay) {
+          const j = await postForm("https://nextpay.org/nx/gateway/verify", {
+            api_key: getSetting("gateway_nextpay_api_key"),
+            trans_id: pay.authority,
+            amount: pay.amount_toman * 10,
+            currency: "IRR"
+          });
+          return { ok: j.code === 0, ref: j.Shaparak_Ref_Id ? String(j.Shaparak_Ref_Id) : null };
+        }
+      },
+      // درگاه عمومی: هر درگاهی که «آدرس ساخت پرداخت» و «وب‌هوک امضاشده» داشته باشد
+      // ساخت: POST به gateway_generic_request_url با {order_id, amount_toman, callback_url} و هدر x-api-key → باید {payment_url, authority} برگرداند
+      // تأیید: درگاه به /api/pay/webhook/generic با بدنه {authority, status:'paid', amount_toman} و هدر x-signature = HMAC-SHA256(بدنه، secret) می‌زند
+      generic: {
+        async create(p) {
+          const url = getSetting("gateway_generic_request_url");
+          if (!url) throw new Error("generic: \u0622\u062F\u0631\u0633 \u062F\u0631\u06AF\u0627\u0647 \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647");
+          const j = await postJSON(
+            url,
+            { order_id: "GS" + p.id, amount_toman: p.amount_toman, callback_url: callbackUrl("generic") },
+            { "x-api-key": getSetting("gateway_generic_api_key") }
+          );
+          if (!j.payment_url || !j.authority) throw new Error("generic: " + JSON.stringify(j));
+          return { authority: String(j.authority), url: j.payment_url };
+        },
+        authorityFromCallback: (q) => q.authority,
+        okFromCallback: () => false,
+        // در درگاه عمومی فقط وب‌هوک امضاشده موجودی را شارژ می‌کند
+        async verify() {
+          return { ok: false };
+        }
+      }
+    };
+    async function createGatewayPayment(userId, amountToman) {
+      const provider = getSetting("gateway_active");
+      const P = PROVIDERS[provider];
+      if (!P) throw Object.assign(new Error("\u062F\u0631\u06AF\u0627\u0647 \u067E\u0631\u062F\u0627\u062E\u062A \u062A\u0648\u0645\u0627\u0646\u06CC \u0641\u0639\u0644\u0627\u064B \u0641\u0639\u0627\u0644 \u0646\u06CC\u0633\u062A"), { user: true });
+      const tps = getSetting("toman_per_star");
+      const stars = r2(amountToman / tps);
+      const info = db.prepare("INSERT INTO gateway_payments (user_id, provider, amount_toman, stars, created_at) VALUES (?, ?, ?, ?, ?)").run(userId, provider, amountToman, stars, now());
+      const p = { id: info.lastInsertRowid, user_id: userId, amount_toman: amountToman };
+      const res = await P.create(p);
+      db.prepare("UPDATE gateway_payments SET authority = ? WHERE id = ?").run(res.authority, p.id);
+      return { url: res.url, stars };
+    }
+    var settleGateway = db.transaction((payId, ref) => {
+      const pay = db.prepare("SELECT * FROM gateway_payments WHERE id = ?").get(payId);
+      if (!pay || pay.status !== "pending") return null;
+      db.prepare("UPDATE gateway_payments SET status = 'paid', ref = ?, decided_at = ? WHERE id = ?").run(ref || null, now(), payId);
+      db.prepare("INSERT INTO deposits (user_id, method, amount_src, stars, txid, status, created_at, decided_at) VALUES (?, ?, ?, ?, ?, 'approved', ?, ?)").run(pay.user_id, "gateway_" + pay.provider, pay.amount_toman, pay.stars, "gw:" + pay.provider + ":" + pay.authority, now(), now());
+      creditTx(pay.user_id, pay.stars, "deposit", `\u0648\u0627\u0631\u06CC\u0632 \u062A\u0648\u0645\u0627\u0646\u06CC (${pay.provider})`, "gw:" + pay.id);
+      db.prepare("UPDATE users SET deposited = round(deposited + ?, 2) WHERE id = ?").run(pay.stars, pay.user_id);
+      addXp(pay.user_id, pay.stars);
+      return pay;
+    });
+    async function handleCallback(provider, query) {
+      const P = PROVIDERS[provider];
+      if (!P) return { ok: false };
+      const authority = P.authorityFromCallback(query);
+      const pay = db.prepare("SELECT * FROM gateway_payments WHERE provider = ? AND authority = ?").get(provider, String(authority || ""));
+      if (!pay) return { ok: false };
+      if (pay.status === "paid") return { ok: true, pay };
+      if (!P.okFromCallback(query)) {
+        db.prepare("UPDATE gateway_payments SET status = 'failed', decided_at = ? WHERE id = ? AND status = 'pending'").run(now(), pay.id);
+        return { ok: false, pay };
+      }
+      const v = await P.verify(pay);
+      if (!v.ok) {
+        db.prepare("UPDATE gateway_payments SET status = 'failed', decided_at = ? WHERE id = ? AND status = 'pending'").run(now(), pay.id);
+        return { ok: false, pay };
+      }
+      settleGateway(pay.id, v.ref);
+      return { ok: true, pay };
+    }
+    function handleGenericWebhook(rawBody, signature) {
+      const secret = getSetting("gateway_generic_webhook_secret");
+      if (!secret || !signature) return { ok: false, status: 401 };
+      const calc = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+      if (calc.length !== signature.length || !crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(signature))) return { ok: false, status: 401 };
+      let body;
+      try {
+        body = JSON.parse(rawBody);
+      } catch (e) {
+        return { ok: false, status: 400 };
+      }
+      const pay = db.prepare("SELECT * FROM gateway_payments WHERE provider = 'generic' AND authority = ?").get(String(body.authority || ""));
+      if (!pay) return { ok: false, status: 404 };
+      if (body.status !== "paid" || +body.amount_toman !== pay.amount_toman) return { ok: false, status: 400 };
+      settleGateway(pay.id, body.ref || null);
+      return { ok: true, status: 200, pay };
+    }
+    module.exports = { createGatewayPayment, handleCallback, handleGenericWebhook, settleGateway, PROVIDERS };
+  }
+});
+
+// server/src/api.js
+var require_api = __commonJS({
+  "server/src/api.js"(exports, module) {
+    var express = require_express();
+    var { db, getSetting, allSettings, setSetting, DEFAULT_SETTINGS } = require_db();
+    var C = require_core();
+    var auth = require_auth();
+    var payments = require_payments();
+    var E = require_engine();
+    var SEC = require_security();
+    var notify = { admins: async () => {
+    }, user: async (uid, text) => C.addMessage(uid, text), invoice: null };
+    var api = { live: null };
+    var fail = (res, msg, code) => res.status(code || 400).json({ error: true, message: msg });
+    function publicSettings() {
+      const s = allSettings();
+      return {
+        channel_url: s.channel_url,
+        toman_per_star: s.toman_per_star,
+        usdt_toman: s.usdt_toman,
+        trx_toman: s.trx_toman,
+        tg_stars_per_star: s.tg_stars_per_star,
+        rooms: s.rooms,
+        room_commission: s.room_commission,
+        tourney_entries: s.tourney_entries,
+        tourney_size: s.tourney_size,
+        tourney_commission: s.tourney_commission,
+        tourney_split: s.tourney_split,
+        tourney_level_span: s.tourney_level_span,
+        tourney_wait_minutes: s.tourney_wait_minutes,
+        team_rename_price: s.team_rename_price,
+        min_deposit_stars: s.min_deposit_stars,
+        min_withdraw_stars: s.min_withdraw_stars,
+        daily_withdraw_cap_stars: s.daily_withdraw_cap_stars,
+        wallets: { usdt_trc20: s.wallet_usdt_trc20, usdt_bep20: s.wallet_usdt_bep20, trx: s.wallet_trx },
+        gateway_active: s.gateway_active !== "none",
+        tg_stars_active: !!process.env.BOT_TOKEN,
+        turn_seconds: s.turn_seconds,
+        emoji_cooldown_seconds: s.emoji_cooldown_seconds,
+        match_seconds: s.match_seconds,
+        spin: { enabled: s.spin_enabled, games: s.spin_games, requires_deposit: s.spin_requires_deposit, prizes: s.spin_prizes, funded: spinFunded(s) },
+        emoji_sale_open: s.emoji_sale_open,
+        default_power: s.default_power,
+        level_step: s.level_step
+      };
+    }
+    function secureRandom() {
+      const a = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(a);
+      return a[0] / 4294967296;
+    }
+    var spinBudget = () => +(getSetting("spin_budget") || 0);
+    function spinFunded(s) {
+      const nz = (s.spin_prizes || []).filter((p) => +p > 0);
+      return nz.length > 0 && +(s.spin_budget || 0) + 1e-9 >= Math.min(...nz);
+    }
+    function shopFor(userId) {
+      const owned = C.ownedItemIds(userId);
+      const emojiOpen = getSetting("emoji_sale_open");
+      const map = (it) => ({
+        id: it.id,
+        kind: it.kind,
+        name: it.name,
+        price: it.price,
+        data: it.data,
+        owned: it.price <= 0 || !!it.data.free || owned.has(it.id),
+        on_sale: it.kind === "emoji" ? emojiOpen && !!it.sale_open : !!it.sale_open
+      });
+      return { formations: C.listItems("formation").map(map), characters: C.listItems("character").map(map), emojis: C.listItems("emoji").map(map) };
+    }
+    function todayWithdrawn(userId) {
+      const d = /* @__PURE__ */ new Date();
+      d.setHours(0, 0, 0, 0);
+      const r = db.prepare("SELECT COALESCE(SUM(stars),0) s FROM withdrawals WHERE user_id = ? AND status != 'rejected' AND created_at >= ?").get(userId, d.getTime());
+      return r.s;
+    }
+    var router = express.Router();
+    var jsonSmall = express.json({ limit: "200kb" });
+    var jsonBig = express.json({ limit: "50mb" });
+    router.use((req, res, next) => (req.path === "/migrate/import" ? jsonBig : jsonSmall)(req, res, next));
+    router.use(SEC.ipLimiter);
+    var migrateOk = (req) => {
+      const k = process.env.HOOK_SECRET || "";
+      return k.length >= 16 && req.get("x-migrate-secret") === k;
+    };
+    router.get("/migrate/export", (req, res) => {
+      if (!migrateOk(req)) {
+        SEC.event("migrate_denied", "high", { ip: req.ip });
+        return res.status(403).json({ error: true });
+      }
+      res.json(SEC.backup());
+    });
+    router.post("/migrate/import", (req, res) => {
+      if (!migrateOk(req)) {
+        SEC.event("migrate_denied", "high", { ip: req.ip });
+        return res.status(403).json({ error: true });
+      }
+      const n = db.prepare("SELECT (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM tx) AS n").get().n;
+      if (n > 0) return res.status(409).json({ error: true, message: "\u0627\u06CC\u0646 \u0633\u0631\u0648\u0631 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062F\u0627\u0631\u062F\u061B \u0627\u0646\u062A\u0642\u0627\u0644 \u0627\u0646\u062C\u0627\u0645 \u0646\u0634\u062F" });
+      try {
+        res.json({ ok: true, counts: SEC.restore(req.body) });
+      } catch (e) {
+        res.status(400).json({ error: true, message: e.message });
+      }
+    });
+    router.get("/pay/callback/:provider", async (req, res) => {
+      let ok = false;
+      try {
+        ok = (await payments.handleCallback(req.params.provider, req.query)).ok;
+      } catch (e) {
+        console.error(e);
+      }
+      const bot = process.env.BOT_USERNAME ? `https://t.me/${process.env.BOT_USERNAME}` : "#";
+      res.type("html").send(`<!doctype html><html lang="fa" dir="rtl"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gol Star</title>
+  <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#081226;color:#EEF2F7;font-family:Tahoma,sans-serif;text-align:center">
+  <div><h2>${ok ? "\u067E\u0631\u062F\u0627\u062E\u062A \u0645\u0648\u0641\u0642 \u0628\u0648\u062F" : "\u067E\u0631\u062F\u0627\u062E\u062A \u0627\u0646\u062C\u0627\u0645 \u0646\u0634\u062F"}</h2><p>${ok ? "\u0645\u0648\u062C\u0648\u062F\u06CC \u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u0634\u0627\u0631\u0698 \u0634\u062F." : "\u0627\u06AF\u0631 \u0645\u0628\u0644\u063A\u06CC \u06A9\u0633\u0631 \u0634\u062F\u0647\u060C \u062A\u0627 72 \u0633\u0627\u0639\u062A \u0628\u0647 \u062D\u0633\u0627\u0628 \u0628\u0627\u0646\u06A9\u06CC \u0634\u0645\u0627 \u0628\u0631\u0645\u06CC\u200C\u06AF\u0631\u062F\u062F."}</p>
+  <a href="${bot}" style="color:#081226;background:#fff;padding:12px 24px;border-radius:12px;text-decoration:none;display:inline-block;margin-top:12px">\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0628\u0627\u0632\u06CC</a></div></body></html>`);
+    });
+    router.post("/pay/webhook/generic", express.text({ type: "*/*" }), (req, res) => {
+      const raw = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+      const r = payments.handleGenericWebhook(raw, req.get("x-signature"));
+      if (r.ok && r.pay) notify.user(r.pay.user_id, `\u2705 \u0648\u0627\u0631\u06CC\u0632 ${C.r2(r.pay.stars)}\u2B50 \u0628\u0647 \u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u0627\u0636\u0627\u0641\u0647 \u0634\u062F.`);
+      res.status(r.status).json({ ok: r.ok });
+    });
+    router.use(auth.middleware);
+    router.use(SEC.userLimiter);
+    router.get("/me", (req, res) => {
+      res.json({
+        user: { ...C.publicUser(C.getUser(req.user.id)), unread: C.unreadCount(req.user.id) },
+        settings: publicSettings(),
+        shop: shopFor(req.user.id),
+        team: C.teamConfig(req.user.id),
+        formations: E.FORMATIONS
+      });
+    });
+    router.post("/team", (req, res) => {
+      const name = String(req.body.name || "").trim();
+      if (!C.TEAM_RE.test(name)) return fail(res, "\u0627\u0633\u0645 \u062A\u06CC\u0645 \u0641\u0642\u0637 \u062D\u0631\u0648\u0641 \u0627\u0646\u06AF\u0644\u06CC\u0633\u06CC \u0648 \u0627\u0639\u062F\u0627\u062F \u0644\u0627\u062A\u06CC\u0646\u060C \u0628\u062F\u0648\u0646 \u0641\u0627\u0635\u0644\u0647 \u0648 4 \u062A\u0627 16 \u06A9\u0627\u0631\u0627\u06A9\u062A\u0631 \u0628\u0627\u0634\u062F");
+      const u = C.getUser(req.user.id);
+      if (u.team_name) return fail(res, "\u0627\u0633\u0645 \u062A\u06CC\u0645 \u0642\u0628\u0644\u0627\u064B \u0627\u0646\u062A\u062E\u0627\u0628 \u0634\u062F\u0647 \u0627\u0633\u062A");
+      try {
+        db.prepare("UPDATE users SET team_name = ? WHERE id = ?").run(name, req.user.id);
+      } catch (e) {
+        return fail(res, "\u0627\u06CC\u0646 \u0627\u0633\u0645 \u0642\u0628\u0644\u0627\u064B \u0627\u0646\u062A\u062E\u0627\u0628 \u0634\u062F\u0647\u061B \u06CC\u06A9 \u0627\u0633\u0645 \u062F\u06CC\u06AF\u0631 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F", 409);
+      }
+      let welcome = 0;
+      const wb = C.r2(+getSetting("welcome_bonus") || 0);
+      if (wb > 0 && !db.prepare("SELECT 1 FROM welcome_log WHERE user_id = ?").get(req.user.id)) {
+        db.transaction(() => {
+          db.prepare("INSERT INTO welcome_log (user_id, amount, created_at) VALUES (?, ?, ?)").run(req.user.id, wb, C.now());
+          C.credit(req.user.id, wb, "bonus", "\u0647\u062F\u06CC\u0647 \u062E\u0648\u0634\u200C\u0622\u0645\u062F", "welcome");
+          C.addMessage(req.user.id, `\u{1F381} \u0628\u0647 Gol Star \u062E\u0648\u0634 \u0622\u0645\u062F\u06CC! ${wb} \u2B50 \u0647\u062F\u06CC\u0647 \u0628\u0647 \u062D\u0633\u0627\u0628\u062A \u0627\u0636\u0627\u0641\u0647 \u0634\u062F.`, "system");
+        })();
+        welcome = wb;
+      }
+      res.json({ ok: true, welcome, user: C.publicUser(C.getUser(req.user.id)) });
+    });
+    router.post("/team/rename", (req, res) => {
+      const name = String(req.body.name || "").trim(), uid = req.user.id;
+      if (!C.TEAM_RE.test(name)) return fail(res, "\u0627\u0633\u0645 \u062A\u06CC\u0645 \u0641\u0642\u0637 \u062D\u0631\u0648\u0641 \u0627\u0646\u06AF\u0644\u06CC\u0633\u06CC \u0648 \u0627\u0639\u062F\u0627\u062F \u0644\u0627\u062A\u06CC\u0646\u060C \u0628\u062F\u0648\u0646 \u0641\u0627\u0635\u0644\u0647 \u0648 4 \u062A\u0627 16 \u06A9\u0627\u0631\u0627\u06A9\u062A\u0631 \u0628\u0627\u0634\u062F");
+      const u = C.getUser(uid);
+      if (!u.team_name) return fail(res, "\u0627\u0648\u0644 \u0627\u0633\u0645 \u062A\u06CC\u0645 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F");
+      if (u.team_name === name) return fail(res, "\u0627\u06CC\u0646 \u0647\u0645\u0627\u0646 \u0627\u0633\u0645 \u0641\u0639\u0644\u06CC \u062A\u06CC\u0645 \u0634\u0645\u0627\u0633\u062A");
+      if (api.busy && api.busy(uid)) return fail(res, "\u0648\u0633\u0637 \u0645\u0633\u0627\u0628\u0642\u0647 \u06CC\u0627 \u0635\u0641 \u0646\u0645\u06CC\u200C\u0634\u0648\u062F \u0627\u0633\u0645 \u062A\u06CC\u0645 \u0631\u0627 \u0639\u0648\u0636 \u06A9\u0631\u062F");
+      const price = +getSetting("team_rename_price") || 0;
+      if (db.prepare("SELECT 1 FROM users WHERE team_name = ? AND id != ?").get(name, uid)) return fail(res, "\u0627\u06CC\u0646 \u0627\u0633\u0645 \u0642\u0628\u0644\u0627\u064B \u0627\u0646\u062A\u062E\u0627\u0628 \u0634\u062F\u0647\u061B \u06CC\u06A9 \u0627\u0633\u0645 \u062F\u06CC\u06AF\u0631 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F", 409);
+      let r;
+      try {
+        r = db.transaction(() => {
+          if (price > 0 && !C.debit(uid, price, "shop", `\u062A\u063A\u06CC\u06CC\u0631 \u0646\u0627\u0645 \u062A\u06CC\u0645: ${u.team_name} \u2192 ${name}`, "rename")) return "balance";
+          db.prepare("UPDATE users SET team_name = ? WHERE id = ?").run(name, uid);
+          return "ok";
+        })();
+      } catch (e) {
+        return fail(res, "\u0627\u06CC\u0646 \u0627\u0633\u0645 \u0642\u0628\u0644\u0627\u064B \u0627\u0646\u062A\u062E\u0627\u0628 \u0634\u062F\u0647\u061B \u06CC\u06A9 \u0627\u0633\u0645 \u062F\u06CC\u06AF\u0631 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F", 409);
+      }
+      if (r === "balance") return fail(res, `\u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A (\u0647\u0632\u06CC\u0646\u0647 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u0627\u0645 ${price}\u2B50)`);
+      res.json({ ok: true, user: C.publicUser(C.getUser(uid)) });
+    });
+    var delCodes = /* @__PURE__ */ new Map();
+    function deleteBlock(u) {
+      if (u.banned) return "\u062D\u0633\u0627\u0628 \u0645\u0633\u062F\u0648\u062F \u0634\u062F\u0647 \u0642\u0627\u0628\u0644 \u062D\u0630\u0641 \u0646\u06CC\u0633\u062A";
+      if (db.prepare("SELECT 1 FROM admins WHERE user_id = ?").get(u.id) || +process.env.OWNER_ID === u.id) return "\u062D\u0633\u0627\u0628 \u0627\u062F\u0645\u06CC\u0646 \u06CC\u0627 \u0645\u0627\u0644\u06A9 \u0642\u0627\u0628\u0644 \u062D\u0630\u0641 \u0646\u06CC\u0633\u062A";
+      if (api.busy && api.busy(u.id)) return "\u0627\u0648\u0644 \u0627\u0632 \u0645\u0633\u0627\u0628\u0642\u0647\u060C \u0635\u0641 \u06CC\u0627 \u062A\u0648\u0631\u0646\u0645\u0646\u062A \u062E\u0627\u0631\u062C \u0634\u0648\u06CC\u062F";
+      if (db.prepare("SELECT 1 FROM withdrawals WHERE user_id = ? AND status = 'pending'").get(u.id)) return "\u06CC\u06A9 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0628\u0631\u062F\u0627\u0634\u062A \u062F\u0631 \u0627\u0646\u062A\u0638\u0627\u0631 \u062F\u0627\u0631\u06CC\u062F\u061B \u0628\u0639\u062F \u0627\u0632 \u0628\u0631\u0631\u0633\u06CC \u0622\u0646 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u062D\u0633\u0627\u0628 \u0631\u0627 \u062D\u0630\u0641 \u06A9\u0646\u06CC\u062F";
+      if (db.prepare("SELECT 1 FROM deposits WHERE user_id = ? AND status = 'pending'").get(u.id)) return "\u06CC\u06A9 \u0648\u0627\u0631\u06CC\u0632 \u062F\u0631 \u0627\u0646\u062A\u0638\u0627\u0631 \u0628\u0631\u0631\u0633\u06CC \u062F\u0627\u0631\u06CC\u062F\u061B \u0628\u0639\u062F \u0627\u0632 \u0628\u0631\u0631\u0633\u06CC \u0622\u0646 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u062D\u0633\u0627\u0628 \u0631\u0627 \u062D\u0630\u0641 \u06A9\u0646\u06CC\u062F";
+      return null;
+    }
+    router.post("/account/delete/start", (req, res) => {
+      const u = C.getUser(req.user.id), why = deleteBlock(u);
+      if (why) return fail(res, why);
+      const a = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(a);
+      const code = String(1e5 + a[0] % 9e5);
+      delCodes.set(u.id, { code, exp: Date.now() + 5 * 6e4, tries: 0 });
+      res.json({ ok: true, code, balance: C.r2(u.balance) });
+    });
+    router.post("/account/delete/confirm", (req, res) => {
+      const u = C.getUser(req.user.id), d = delCodes.get(u.id);
+      if (!d || d.exp < Date.now()) return fail(res, "\u06A9\u062F \u0645\u0646\u0642\u0636\u06CC \u0634\u062F\u0647\u061B \u062F\u0648\u0628\u0627\u0631\u0647 \xAB\u062D\u0630\u0641 \u062D\u0633\u0627\u0628\xBB \u0631\u0627 \u0628\u0632\u0646\u06CC\u062F");
+      if (String(req.body.code || "").trim() !== d.code) {
+        if (++d.tries >= 3) delCodes.delete(u.id);
+        return fail(res, "\u06A9\u062F \u0648\u0627\u0631\u062F\u0634\u062F\u0647 \u062F\u0631\u0633\u062A \u0646\u06CC\u0633\u062A");
+      }
+      delCodes.delete(u.id);
+      const why = deleteBlock(u);
+      if (why) return fail(res, why);
+      db.transaction(() => {
+        for (const t of ["inventory", "messages", "avatars", "room_queue"]) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(u.id);
+        db.prepare("UPDATE users SET ref_by = NULL WHERE ref_by = ?").run(u.id);
+        const bal = C.r2(C.getUser(u.id).balance);
+        if (bal > 0) C.debit(u.id, bal, "forfeit", "\u062D\u0630\u0641 \u062D\u0633\u0627\u0628 \u062A\u0648\u0633\u0637 \u06A9\u0627\u0631\u0628\u0631 \u2014 \u0645\u0648\u062C\u0648\u062F\u06CC \u0635\u0641\u0631 \u0634\u062F", "account_delete");
+        db.prepare(`UPDATE users SET first_name = NULL, username = NULL, team_name = NULL, avatar = NULL, emblem = 'star', xp = 0, formation = '1-2-2',
+      equip = '[null,null,null,null,null]', games = 0, wins = 0, losses = 0, goals_for = 0, goals_against = 0,
+      prize_won = 0, ref_by = NULL, ref_ok = 0, ref_paid = 0, spins = 0, spin_progress = 0, last_spin = 0, ann_seen = 0, deleted_at = ? WHERE id = ?`).run(C.now(), u.id);
+      })();
+      SEC.event("account_deleted", "low", { userId: u.id, ip: req.ip, data: { team: u.team_name, balance_lost: C.r2(u.balance) } });
+      if (api.kick) setTimeout(() => api.kick(u.id), 300);
+      res.json({ ok: true });
+    });
+    router.get("/team/check", (req, res) => {
+      const name = String(req.query.name || "");
+      if (!C.TEAM_RE.test(name)) return res.json({ ok: false, reason: "format" });
+      const taken = db.prepare("SELECT 1 FROM users WHERE team_name = ?").get(name);
+      res.json({ ok: !taken, reason: taken ? "taken" : null });
+    });
+    router.get("/invite", (req, res) => {
+      const bot = process.env.BOT_USERNAME || "";
+      const count = db.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ?").get(req.user.id).n;
+      const joined = db.prepare("SELECT team_name, first_name, created_at, ref_ok FROM users WHERE ref_by = ? ORDER BY created_at DESC LIMIT 30").all(req.user.id);
+      const ok = db.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ? AND ref_ok = 1").get(req.user.id).n;
+      const me = C.getUser(req.user.id), every = Math.max(1, Math.round(+getSetting("invite_every") || 5)), reward = C.r2(+getSetting("invite_reward") || 0);
+      res.json({ link: bot ? `https://t.me/${bot}?start=ref_${req.user.id}` : "", count, ok, every, reward, paid: me.ref_paid || 0, earned: C.r2((me.ref_paid || 0) * reward), joined });
+    });
+    router.get("/messages", (req, res) => {
+      const own = db.prepare("SELECT id, text, kind, created_at, read FROM messages WHERE user_id = ? ORDER BY id DESC LIMIT 60").all(req.user.id);
+      const seen = C.getUser(req.user.id).ann_seen || 0;
+      const ann = C.activeAnnouncements(req.user.id).map((a) => ({ id: "a" + a.id, text: a.text, kind: "admin", created_at: a.created_at, read: a.id <= seen ? 1 : 0, pinned: 1 }));
+      res.json({ list: [...ann, ...own], unread: C.unreadCount(req.user.id) });
+    });
+    router.post("/messages/read", (req, res) => {
+      db.prepare("UPDATE messages SET read = 1 WHERE user_id = ? AND read = 0").run(req.user.id);
+      const top = C.activeAnnouncements(req.user.id)[0];
+      if (top) db.prepare("UPDATE users SET ann_seen = MAX(ann_seen, ?) WHERE id = ?").run(top.id, req.user.id);
+      res.json({ ok: true });
+    });
+    router.get("/rooms/live", (req, res) => {
+      const l = api.live && api.live() || {};
+      res.json({ rooms: l.rooms || {}, online: l.online || 0, playing: (l.matches || 0) * 2, tourney_wait: l.tourney_wait || {}, unread: C.unreadCount(req.user.id) });
+    });
+    router.post("/spin", (req, res) => {
+      if (!getSetting("spin_enabled")) return fail(res, "\u06AF\u0631\u062F\u0648\u0646\u0647 \u0634\u0627\u0646\u0633 \u0641\u0639\u0644\u0627\u064B \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A");
+      const u = C.getUser(req.user.id);
+      if (getSetting("spin_requires_deposit") && !(u.deposited > 0)) return fail(res, "\u06AF\u0631\u062F\u0648\u0646\u0647 \u0634\u0627\u0646\u0633 \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0639\u062F \u0627\u0632 \u0627\u0648\u0644\u06CC\u0646 \u0648\u0627\u0631\u06CC\u0632 \u0641\u0639\u0627\u0644 \u0645\u06CC\u200C\u0634\u0648\u062F");
+      if (!(u.spins > 0)) return fail(res, `\u0686\u0631\u062E\u0634 \u0622\u0645\u0627\u062F\u0647 \u0646\u062F\u0627\u0631\u06CC\u061B \u0647\u0631 ${getSetting("spin_games")} \u0628\u0627\u0632\u06CC \u0622\u0646\u0644\u0627\u06CC\u0646 \u06CC\u06A9 \u0686\u0631\u062E\u0634 \u0631\u0627\u06CC\u06AF\u0627\u0646`);
+      const prizes = getSetting("spin_prizes"), weights = getSetting("spin_weights");
+      if (!spinFunded({ spin_prizes: prizes, spin_budget: spinBudget() })) return fail(res, "\u062C\u0648\u0627\u06CC\u0632 \u06AF\u0631\u062F\u0648\u0646\u0647 \u0634\u0627\u0646\u0633 \u0645\u0648\u0642\u062A\u0627\u064B \u062A\u0645\u0627\u0645 \u0634\u062F\u0647\u061B \u0628\u0647\u200C\u0632\u0648\u062F\u06CC \u0634\u0627\u0631\u0698 \u0645\u06CC\u200C\u0634\u0648\u062F. \u0686\u0631\u062E\u0634\u062A \u0645\u062D\u0641\u0648\u0638 \u0627\u0633\u062A.");
+      const ok = db.transaction(() => {
+        const budget = spinBudget();
+        const ids = prizes.map((p, i) => i).filter((i) => (+prizes[i] || 0) <= budget + 1e-9);
+        const total = ids.reduce((a, i) => a + weights[i], 0);
+        let r = secureRandom() * total, k = 0;
+        for (; k < ids.length - 1; k++) {
+          r -= weights[ids[k]];
+          if (r < 0) break;
+        }
+        const idx2 = ids[k], stars2 = +prizes[idx2] || 0;
+        const upd = db.prepare("UPDATE users SET spins = spins - 1, last_spin = ? WHERE id = ? AND spins > 0").run(C.now(), u.id);
+        if (upd.changes !== 1) return false;
+        if (stars2 > 0) {
+          setSetting("spin_budget", C.r2(budget - stars2));
+          setSetting("spin_paid", C.r2(+(getSetting("spin_paid") || 0) + stars2));
+          C.credit(u.id, stars2, "bonus", "\u062C\u0627\u06CC\u0632\u0647 \u06AF\u0631\u062F\u0648\u0646\u0647 \u0634\u0627\u0646\u0633", "spin");
+        }
+        db.prepare("INSERT INTO spin_log (user_id, idx, stars, budget_after, created_at) VALUES (?, ?, ?, ?, ?)").run(u.id, idx2, stars2, C.r2(spinBudget()), C.now());
+        return { idx: idx2, stars: stars2 };
+      })();
+      if (!ok) return fail(res, "\u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F");
+      const { idx, stars } = ok;
+      res.json({ ok: true, index: idx, stars, balance: C.r2(C.getUser(u.id).balance), spins: C.getUser(u.id).spins });
+    });
+    router.post("/avatar", (req, res) => {
+      const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.image || ""));
+      if (!m) return fail(res, "\u0641\u0631\u0645\u062A \u0639\u06A9\u0633 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+      const buf = Buffer.from(m[1], "base64");
+      if (buf.length < 500 || buf.length > 150 * 1024 || buf[0] !== 255 || buf[1] !== 216) return fail(res, "\u0639\u06A9\u0633 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u06CC\u0627 \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u0628\u0632\u0631\u06AF \u0627\u0633\u062A");
+      require_db().avatars.save(req.user.id, buf);
+      const url = `/avatars/${req.user.id}.jpg?v=${C.now()}`;
+      db.prepare("UPDATE users SET avatar = ? WHERE id = ?").run(url, req.user.id);
+      res.json({ ok: true, avatar: url });
+    });
+    router.post("/avatar/remove", (req, res) => {
+      db.prepare("UPDATE users SET avatar = NULL WHERE id = ?").run(req.user.id);
+      require_db().avatars.remove(req.user.id);
+      res.json({ ok: true });
+    });
+    router.post("/emblem", (req, res) => {
+      const e = String(req.body.emblem || "");
+      if (!C.EMBLEMS.includes(e)) return fail(res, "\u0646\u0634\u0627\u0646 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+      db.prepare("UPDATE users SET emblem = ? WHERE id = ?").run(e, req.user.id);
+      res.json({ ok: true, emblem: e });
+    });
+    router.post("/formation", (req, res) => {
+      const f = C.formationAvailable(req.user.id, String(req.body.name || ""));
+      if (!f) return fail(res, "\u0627\u06CC\u0646 \u062A\u0631\u06A9\u06CC\u0628 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A");
+      db.prepare("UPDATE users SET formation = ? WHERE id = ?").run(f.name, req.user.id);
+      res.json({ ok: true, team: C.teamConfig(req.user.id) });
+    });
+    router.post("/equip", (req, res) => {
+      const slot = +req.body.slot, itemId = req.body.item_id == null ? null : +req.body.item_id;
+      if (!(slot >= 0 && slot < 5)) return fail(res, "\u0634\u0645\u0627\u0631\u0647 \u0645\u0647\u0631\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+      const u = C.getUser(req.user.id);
+      const equip = JSON.parse(u.equip || "[null,null,null,null,null]");
+      if (itemId != null) {
+        const it = C.itemById(itemId);
+        if (!it || it.kind !== "character" || !C.ownedItemIds(req.user.id).has(itemId)) return fail(res, "\u0627\u06CC\u0646 \u06A9\u0627\u0631\u0627\u06A9\u062A\u0631 \u0631\u0627 \u0646\u062F\u0627\u0631\u06CC\u062F");
+        for (let i = 0; i < 5; i++) if (equip[i] === itemId) equip[i] = null;
+      }
+      equip[slot] = itemId;
+      db.prepare("UPDATE users SET equip = ? WHERE id = ?").run(JSON.stringify(equip), req.user.id);
+      res.json({ ok: true, team: C.teamConfig(req.user.id), user: C.publicUser(C.getUser(req.user.id)) });
+    });
+    router.post("/shop/buy", (req, res) => {
+      const it = C.itemById(+req.body.item_id);
+      if (!it || !it.active) return fail(res, "\u0627\u06CC\u0646 \u0622\u06CC\u062A\u0645 \u0645\u0648\u062C\u0648\u062F \u0646\u06CC\u0633\u062A");
+      if (it.kind === "emoji" && !getSetting("emoji_sale_open")) return fail(res, "\u0641\u0631\u0648\u0634 \u0627\u06CC\u0645\u0648\u062C\u06CC\u200C\u0647\u0627 \u0641\u0639\u0644\u0627\u064B \u0628\u0633\u062A\u0647 \u0627\u0633\u062A");
+      if (!it.sale_open) return fail(res, "\u0641\u0631\u0648\u0634 \u0627\u06CC\u0646 \u0622\u06CC\u062A\u0645 \u0641\u0639\u0644\u0627\u064B \u0628\u0633\u062A\u0647 \u0627\u0633\u062A");
+      if (it.price <= 0 || it.data.free) return fail(res, "\u0627\u06CC\u0646 \u0622\u06CC\u062A\u0645 \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0627\u0633\u062A");
+      if (C.ownedItemIds(req.user.id).has(it.id)) return fail(res, "\u0627\u06CC\u0646 \u0622\u06CC\u062A\u0645 \u0631\u0627 \u0642\u0628\u0644\u0627\u064B \u062E\u0631\u06CC\u062F\u0647\u200C\u0627\u06CC\u062F");
+      const ok = db.transaction(() => {
+        if (!C.debit(req.user.id, it.price, "shop", "\u062E\u0631\u06CC\u062F " + it.name, "item:" + it.id)) return false;
+        db.prepare("INSERT INTO inventory (user_id, item_id, created_at) VALUES (?, ?, ?)").run(req.user.id, it.id, C.now());
+        db.prepare("UPDATE users SET spent_shop = round(spent_shop + ?, 2) WHERE id = ?").run(it.price, req.user.id);
+        C.addXp(req.user.id, it.price);
+        return true;
+      })();
+      if (!ok) return fail(res, "\u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A");
+      res.json({ ok: true, user: C.publicUser(C.getUser(req.user.id)), shop: shopFor(req.user.id) });
+    });
+    router.get("/wallet", (req, res) => {
+      const uid = req.user.id;
+      res.json({
+        user: C.publicUser(C.getUser(uid)),
+        tx: db.prepare("SELECT id, type, amount, note, created_at FROM tx WHERE user_id = ? ORDER BY id DESC LIMIT 60").all(uid),
+        deposits: db.prepare("SELECT id, method, amount_src, stars, status, note, created_at FROM deposits WHERE user_id = ? AND status = 'pending' ORDER BY id DESC").all(uid),
+        withdrawals: db.prepare("SELECT id, method, stars, amount_out, currency, dest, status, created_at FROM withdrawals WHERE user_id = ? ORDER BY id DESC LIMIT 20").all(uid),
+        today_withdrawn: todayWithdrawn(uid)
+      });
+    });
+    var CRYPTO = {
+      usdt_trc20: { label: "USDT (TRC20)", rateKey: "usdt_toman", re: /^[0-9a-fA-F]{64}$/ },
+      usdt_bep20: { label: "USDT (BEP20)", rateKey: "usdt_toman", re: /^0x[0-9a-fA-F]{64}$/ },
+      trx: { label: "TRX (TRC20)", rateKey: "trx_toman", re: /^[0-9a-fA-F]{64}$/ }
+    };
+    router.post("/deposit/crypto", (req, res) => {
+      const m = CRYPTO[req.body.method];
+      if (!m) return fail(res, "\u0634\u0628\u06A9\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+      const amount = +req.body.amount, txid = String(req.body.txid || "").trim();
+      if (!(amount > 0)) return fail(res, "\u0645\u0628\u0644\u063A \u0631\u0627 \u062F\u0631\u0633\u062A \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F");
+      if (!m.re.test(txid)) return fail(res, "\u0647\u0634 \u062A\u0631\u0627\u06A9\u0646\u0634 (TXID) \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A");
+      const stars = C.r2(amount * getSetting(m.rateKey) / getSetting("toman_per_star"));
+      if (stars < getSetting("min_deposit_stars")) return fail(res, `\u062D\u062F\u0627\u0642\u0644 \u0648\u0627\u0631\u06CC\u0632 ${getSetting("min_deposit_stars")}\u2B50 \u0627\u0633\u062A`);
+      try {
+        db.prepare("INSERT INTO deposits (user_id, method, amount_src, stars, txid, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(req.user.id, req.body.method, amount, stars, txid.toLowerCase(), C.now());
+      } catch (e) {
+        return fail(res, "\u0627\u06CC\u0646 \u062A\u0631\u0627\u06A9\u0646\u0634 \u0642\u0628\u0644\u0627\u064B \u062B\u0628\u062A \u0634\u062F\u0647 \u0627\u0633\u062A", 409);
+      }
+      notify.admins("deposits", `\u{1F4B0} \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0648\u0627\u0631\u06CC\u0632 \u062C\u062F\u06CC\u062F
+\u06A9\u0627\u0631\u0628\u0631: ${req.user.id} (${req.user.team_name || "-"})
+${amount} ${m.label} \u2248 ${stars}\u2B50
+TXID: ${txid}`);
+      res.json({ ok: true, stars, message: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0648\u0627\u0631\u06CC\u0632 \u062B\u0628\u062A \u0634\u062F \u0648 \u067E\u0633 \u0627\u0632 \u0628\u0631\u0631\u0633\u06CC \u0627\u062F\u0645\u06CC\u0646\u060C \u0645\u0648\u062C\u0648\u062F\u06CC \u0634\u0627\u0631\u0698 \u0645\u06CC\u200C\u0634\u0648\u062F" });
+    });
+    router.post("/deposit/stars", async (req, res) => {
+      const stars = Math.floor(+req.body.stars);
+      if (!(stars >= getSetting("min_deposit_stars"))) return fail(res, `\u062D\u062F\u0627\u0642\u0644 \u0648\u0627\u0631\u06CC\u0632 ${getSetting("min_deposit_stars")}\u2B50 \u0627\u0633\u062A`);
+      if (!notify.invoice) return fail(res, "\u067E\u0631\u062F\u0627\u062E\u062A \u0628\u0627 Telegram Stars \u0641\u0639\u0644\u0627\u064B \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A");
+      try {
+        const tgStars = Math.ceil(stars * getSetting("tg_stars_per_star"));
+        const link = await notify.invoice(req.user.id, stars, tgStars);
+        res.json({ ok: true, link, tg_stars: tgStars });
+      } catch (e) {
+        console.error(e);
+        fail(res, "\u0633\u0627\u062E\u062A \u0641\u0627\u06A9\u062A\u0648\u0631 \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F");
+      }
+    });
+    router.post("/deposit/gateway", async (req, res) => {
+      const toman = Math.floor(+req.body.amount_toman);
+      const minToman = getSetting("min_deposit_stars") * getSetting("toman_per_star");
+      if (!(toman >= minToman)) return fail(res, `\u062D\u062F\u0627\u0642\u0644 \u0645\u0628\u0644\u063A ${minToman.toLocaleString("en")} \u062A\u0648\u0645\u0627\u0646 \u0627\u0633\u062A`);
+      try {
+        res.json({ ok: true, ...await payments.createGatewayPayment(req.user.id, toman) });
+      } catch (e) {
+        console.error(e);
+        fail(res, e.user ? e.message : "\u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u062F\u0631\u06AF\u0627\u0647 \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F\u061B \u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F");
+      }
+    });
+    var WD = {
+      usdt_trc20: { currency: "USDT", re: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, conv: (s) => C.r2(s * getSetting("toman_per_star") / getSetting("usdt_toman")) },
+      usdt_bep20: { currency: "USDT", re: /^0x[0-9a-fA-F]{40}$/, conv: (s) => C.r2(s * getSetting("toman_per_star") / getSetting("usdt_toman")) }
+    };
+    router.post("/withdraw", (req, res) => {
+      const m = WD[req.body.method];
+      if (!m) return fail(res, "\u0631\u0648\u0634 \u0628\u0631\u062F\u0627\u0634\u062A \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+      const stars = C.r2(+req.body.stars);
+      const dest = String(req.body.dest || "").replace(/[\s-]/g, "").toUpperCase().replace(/^0X/, "0x");
+      const destOk = req.body.method === "usdt_trc20" ? m.re.test(String(req.body.dest || "").trim()) : m.re.test(dest);
+      if (!destOk) return fail(res, "\u0622\u062F\u0631\u0633 \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A");
+      const u = C.getUser(req.user.id);
+      if (!(u.deposited > 0)) return fail(res, "\u0628\u0631\u062F\u0627\u0634\u062A \u0641\u0642\u0637 \u0628\u0639\u062F \u0627\u0632 \u0627\u0648\u0644\u06CC\u0646 \u0648\u0627\u0631\u06CC\u0632 \u0627\u0645\u06A9\u0627\u0646\u200C\u067E\u0630\u06CC\u0631 \u0627\u0633\u062A");
+      if (!(stars >= getSetting("min_withdraw_stars"))) return fail(res, `\u062D\u062F\u0627\u0642\u0644 \u0628\u0631\u062F\u0627\u0634\u062A ${getSetting("min_withdraw_stars")}\u2B50 \u0627\u0633\u062A`);
+      if (todayWithdrawn(u.id) + stars > getSetting("daily_withdraw_cap_stars") + 1e-9) return fail(res, `\u0633\u0642\u0641 \u0628\u0631\u062F\u0627\u0634\u062A \u0631\u0648\u0632\u0627\u0646\u0647 ${getSetting("daily_withdraw_cap_stars")}\u2B50 \u0627\u0633\u062A`);
+      const finalDest = req.body.method === "usdt_trc20" ? String(req.body.dest).trim() : dest;
+      const out = m.conv(stars);
+      const id = db.transaction(() => {
+        if (!C.debit(u.id, stars, "withdraw", "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0628\u0631\u062F\u0627\u0634\u062A", null)) return null;
+        return db.prepare("INSERT INTO withdrawals (user_id, method, stars, amount_out, currency, dest, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(u.id, req.body.method, stars, out, m.currency, finalDest, C.now()).lastInsertRowid;
+      })();
+      if (!id) return fail(res, "\u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A");
+      notify.admins("withdrawals", `\u{1F3E7} \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0628\u0631\u062F\u0627\u0634\u062A \u062C\u062F\u06CC\u062F #${id}
+\u06A9\u0627\u0631\u0628\u0631: ${u.id} (${u.team_name || "-"})
+${stars}\u2B50 \u2192 ${out} ${m.currency}
+\u0645\u0642\u0635\u062F: ${finalDest}`);
+      res.json({ ok: true, amount_out: out, currency: m.currency, message: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0628\u0631\u062F\u0627\u0634\u062A \u062B\u0628\u062A \u0634\u062F \u0648 \u067E\u0633 \u0627\u0632 \u062A\u0623\u06CC\u06CC\u062F \u0627\u062F\u0645\u06CC\u0646 \u0648\u0627\u0631\u06CC\u0632 \u0645\u06CC\u200C\u0634\u0648\u062F" });
+    });
+    var ALL_PERMS = ["stats", "deposits", "withdrawals", "users", "balance", "msgs", "shop", "settings"];
+    var ROLE_PERMS = {
+      owner: [...ALL_PERMS, "admins"],
+      manager: [...ALL_PERMS],
+      finance: ["stats", "deposits", "withdrawals", "users", "balance"],
+      support: ["stats", "users", "msgs"],
+      content: ["stats", "shop"],
+      custom: ["stats"]
+    };
+    var ROLE_LABELS = { owner: "\u0645\u0627\u0644\u06A9", manager: "\u0645\u062F\u06CC\u0631", finance: "\u0645\u0627\u0644\u06CC", support: "\u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC", content: "\u0645\u062D\u062A\u0648\u0627", custom: "\u0633\u0641\u0627\u0631\u0634\u06CC" };
+    {
+      if (!db.prepare("SELECT 1 FROM settings WHERE key = 'admin_perms_v2'").get()) {
+        db.transaction(() => {
+          for (const a of db.prepare("SELECT user_id, role, perms FROM admins").all()) {
+            let p = JSON.parse(a.perms);
+            if (a.role === "owner") p = ROLE_PERMS.owner;
+            else {
+              if (p.includes("finance")) p.push("deposits", "withdrawals", "balance");
+              if (p.includes("users")) p.push("msgs");
+              p = [...new Set(p.filter((x) => ALL_PERMS.includes(x)))];
+            }
+            db.prepare("UPDATE admins SET perms = ? WHERE user_id = ?").run(JSON.stringify(p), a.user_id);
+          }
+          db.prepare("INSERT INTO settings (key, value) VALUES ('admin_perms_v2', 'true')").run();
+        })();
+      }
+    }
+    var unlocked = /* @__PURE__ */ new Map();
+    var UNLOCK_MS = 12 * 3600 * 1e3;
+    function adminRow(userId) {
+      const a = db.prepare("SELECT * FROM admins WHERE user_id = ?").get(userId);
+      if (a) a.perms = JSON.parse(a.perms);
+      return a;
+    }
+    function logAdmin(adminId, action, data) {
+      db.prepare("INSERT INTO admin_log (admin_id, action, data, created_at) VALUES (?, ?, ?, ?)").run(adminId, action, JSON.stringify(data || {}), C.now());
+    }
+    router.post("/admin/login", (req, res) => {
+      const uid = req.user.id;
+      if (SEC.isLocked("admin:" + uid)) return fail(res, "\u0628\u0647 \u062F\u0644\u06CC\u0644 \u062A\u0644\u0627\u0634\u200C\u0647\u0627\u06CC \u0646\u0627\u0645\u0648\u0641\u0642 \u0632\u06CC\u0627\u062F\u060C \u0648\u0631\u0648\u062F \u0627\u062F\u0645\u06CC\u0646 30 \u062F\u0642\u06CC\u0642\u0647 \u0642\u0641\u0644 \u0634\u062F", 429);
+      if (!process.env.ADMIN_CODE || String(req.body.code || "") !== String(process.env.ADMIN_CODE)) {
+        SEC.event("admin_login_fail", "medium", { userId: uid, ip: req.ip });
+        if (!SEC.hit("adminfail:" + uid, 5, 15 * 6e4)) {
+          SEC.lock("admin:" + uid, 30 * 6e4);
+          SEC.event("admin_login_locked", "high", { userId: uid, ip: req.ip });
+        }
+        return fail(res, "\u06A9\u062F \u0627\u0634\u062A\u0628\u0627\u0647 \u0627\u0633\u062A", 403);
+      }
+      const ownerEnv = +process.env.OWNER_ID || 0;
+      let a = adminRow(uid);
+      if (!a && (ownerEnv === uid || !ownerEnv && !db.prepare("SELECT 1 FROM admins LIMIT 1").get())) {
+        db.prepare("INSERT INTO admins (user_id, role, perms, added_by, created_at) VALUES (?, ?, ?, ?, ?)").run(uid, "owner", JSON.stringify(ROLE_PERMS.owner), uid, C.now());
+        a = adminRow(uid);
+      }
+      if (!a) return fail(res, "\u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0627\u062F\u0645\u06CC\u0646 \u0646\u062F\u0627\u0631\u06CC\u062F", 403);
+      unlocked.set(uid, Date.now() + UNLOCK_MS);
+      logAdmin(uid, "login");
+      res.json({ ok: true, role: a.role, role_label: ROLE_LABELS[a.role], perms: a.perms });
+    });
+    function requireAdmin(perm) {
+      return (req, res, next) => {
+        const a = adminRow(req.user.id);
+        if (!a || !(unlocked.get(req.user.id) > Date.now())) return fail(res, "\u0648\u0631\u0648\u062F \u0627\u062F\u0645\u06CC\u0646 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A", 403);
+        if (perm && !a.perms.includes(perm)) return fail(res, "\u0628\u0647 \u0627\u06CC\u0646 \u0628\u062E\u0634 \u062F\u0633\u062A\u0631\u0633\u06CC \u0646\u062F\u0627\u0631\u06CC\u062F", 403);
+        req.admin = a;
+        next();
+      };
+    }
+    router.get("/admin/stats", requireAdmin("stats"), (req, res) => {
+      const one = (q) => db.prepare(q).get();
+      const dayStart = /* @__PURE__ */ new Date();
+      dayStart.setHours(0, 0, 0, 0);
+      const commRooms = one("SELECT COALESCE(SUM(entry*2),0) s FROM matches WHERE mode='room' AND winner IS NOT NULL").s * getSetting("room_commission") / 100;
+      const commT = one("SELECT COALESCE(SUM(pool),0) p, COALESCE(SUM(entry),0) e FROM tourneys WHERE status='finished'");
+      res.json({
+        users: one("SELECT COUNT(*) c FROM users").c,
+        users_today: db.prepare("SELECT COUNT(*) c FROM users WHERE created_at >= ?").get(dayStart.getTime()).c,
+        with_team: one("SELECT COUNT(*) c FROM users WHERE team_name IS NOT NULL").c,
+        total_balance: C.r2(one("SELECT COALESCE(SUM(balance),0) s FROM users").s),
+        deposits_total: C.r2(one("SELECT COALESCE(SUM(stars),0) s FROM deposits WHERE status='approved'").s),
+        withdrawals_total: C.r2(one("SELECT COALESCE(SUM(stars),0) s FROM withdrawals WHERE status='paid'").s),
+        pending_deposits: one("SELECT COUNT(*) c FROM deposits WHERE status='pending'").c,
+        pending_withdrawals: one("SELECT COUNT(*) c FROM withdrawals WHERE status='pending'").c,
+        matches: one("SELECT COUNT(*) c FROM matches WHERE winner IS NOT NULL").c,
+        commission_rooms: C.r2(commRooms),
+        shop_sales: C.r2(one("SELECT COALESCE(SUM(spent_shop),0) s FROM users").s),
+        tourneys_finished: one("SELECT COUNT(*) c FROM tourneys WHERE status='finished'").c
+      });
+    });
+    var TZ = "Asia/Tehran";
+    var faParts = new Intl.DateTimeFormat("en-US-u-ca-persian", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric" });
+    var faMonthName = new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", { timeZone: TZ, month: "long", year: "numeric" });
+    var pDay = (ts) => +faParts.formatToParts(new Date(ts)).find((x) => x.type === "day").value;
+    function tehranDayStart(ts) {
+      const d = new Date(ts);
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).formatToParts(d);
+      const g = (t) => +parts.find((x) => x.type === t).value;
+      const local = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour") % 24, g("minute"), g("second"));
+      const offset = local - Math.floor(ts / 1e3) * 1e3;
+      return Date.UTC(g("year"), g("month") - 1, g("day")) - offset;
+    }
+    function persianMonthStart(ts) {
+      let s = tehranDayStart(ts);
+      while (pDay(s + 36e5) !== 1) s = tehranDayStart(s - 12 * 36e5);
+      return s;
+    }
+    router.get("/admin/dashboard", requireAdmin("stats"), (req, res) => {
+      const finance = req.admin.perms.includes("deposits") || req.admin.perms.includes("withdrawals");
+      const nowTs = Date.now();
+      const mStart = persianMonthStart(nowTs);
+      const pmStart = persianMonthStart(mStart - 12 * 36e5);
+      const dayStart = tehranDayStart(nowTs);
+      const sum = (q, ...a) => C.r2(db.prepare(q).get(...a).s || 0);
+      const cnt = (q, ...a) => db.prepare(q).get(...a).c;
+      const period = (a, b) => {
+        const rooms = sum("SELECT SUM(fee) s FROM matches WHERE mode='room' AND finished_at >= ? AND finished_at < ?", a, b);
+        const tour = sum("SELECT SUM(fee) s FROM tourneys WHERE status='finished' AND finished_at >= ? AND finished_at < ?", a, b);
+        const shop = sum("SELECT -SUM(amount) s FROM tx WHERE type='shop' AND created_at >= ? AND created_at < ?", a, b);
+        return {
+          revenue: C.r2(rooms + tour + shop),
+          revenue_rooms: rooms,
+          revenue_tourneys: tour,
+          revenue_shop: shop,
+          deposits: sum("SELECT SUM(stars) s FROM deposits WHERE status='approved' AND decided_at >= ? AND decided_at < ?", a, b),
+          deposits_count: cnt("SELECT COUNT(*) c FROM deposits WHERE status='approved' AND decided_at >= ? AND decided_at < ?", a, b),
+          withdrawals: sum("SELECT SUM(stars) s FROM withdrawals WHERE status='paid' AND decided_at >= ? AND decided_at < ?", a, b),
+          withdrawals_count: cnt("SELECT COUNT(*) c FROM withdrawals WHERE status='paid' AND decided_at >= ? AND decided_at < ?", a, b),
+          matches: cnt("SELECT COUNT(*) c FROM matches WHERE winner IS NOT NULL AND finished_at >= ? AND finished_at < ?", a, b),
+          new_users: cnt("SELECT COUNT(*) c FROM users WHERE created_at >= ? AND created_at < ?", a, b)
+        };
+      };
+      const month = period(mStart, nowTs + 1), prev = period(pmStart, mStart);
+      const depBy = db.prepare("SELECT method, COUNT(*) c, SUM(stars) s, SUM(amount_src) src FROM deposits WHERE status='approved' AND decided_at >= ? GROUP BY method").all(mStart).map((r) => ({ method: r.method, count: r.c, stars: C.r2(r.s), src: C.r2(r.src) }));
+      const wdBy = db.prepare("SELECT method, currency, COUNT(*) c, SUM(stars) s, SUM(amount_out) o FROM withdrawals WHERE status='paid' AND decided_at >= ? GROUP BY method").all(mStart).map((r) => ({ method: r.method, currency: r.currency, count: r.c, stars: C.r2(r.s), out: C.r2(r.o) }));
+      const days = [];
+      for (let d = mStart; d <= nowTs; d = tehranDayStart(d + 36 * 36e5)) {
+        const e = tehranDayStart(d + 36 * 36e5);
+        const p = period(d, e);
+        days.push({ day: pDay(d + 36e5), deposits: p.deposits, withdrawals: p.withdrawals, revenue: p.revenue });
+        if (days.length > 32) break;
+      }
+      const live = api.live && api.live() || {};
+      const out = {
+        month_name: faMonthName.format(new Date(nowTs)),
+        finance,
+        month,
+        prev,
+        days,
+        deposits_by: depBy,
+        withdrawals_by: wdBy,
+        pending: {
+          deposits: cnt("SELECT COUNT(*) c FROM deposits WHERE status='pending'"),
+          withdrawals: cnt("SELECT COUNT(*) c FROM withdrawals WHERE status='pending'"),
+          withdrawals_stars: sum("SELECT SUM(stars) s FROM withdrawals WHERE status='pending'")
+        },
+        users: {
+          total: cnt("SELECT COUNT(*) c FROM users"),
+          today: cnt("SELECT COUNT(*) c FROM users WHERE created_at >= ?", dayStart),
+          active_today: cnt("SELECT COUNT(*) c FROM users WHERE last_seen >= ?", dayStart),
+          with_team: cnt("SELECT COUNT(*) c FROM users WHERE team_name IS NOT NULL"),
+          paying: cnt("SELECT COUNT(*) c FROM users WHERE deposited > 0")
+        },
+        liability: sum("SELECT SUM(balance) s FROM users"),
+        live,
+        top_winners: db.prepare("SELECT id, team_name, wins, games FROM users WHERE games > 0 ORDER BY wins DESC LIMIT 5").all(),
+        top_prize: db.prepare("SELECT id, team_name, prize_won FROM users WHERE prize_won > 0 ORDER BY prize_won DESC LIMIT 5").all(),
+        top_depositors: db.prepare("SELECT d.user_id id, u.team_name, SUM(d.stars) s FROM deposits d LEFT JOIN users u ON u.id = d.user_id WHERE d.status='approved' AND d.decided_at >= ? GROUP BY d.user_id ORDER BY s DESC LIMIT 5").all(mStart),
+        rates: { toman_per_star: getSetting("toman_per_star"), usdt_toman: getSetting("usdt_toman") }
+      };
+      if (!finance) {
+        for (const k of ["revenue", "revenue_rooms", "revenue_tourneys", "revenue_shop", "deposits", "withdrawals"]) {
+          delete out.month[k];
+          delete out.prev[k];
+        }
+        out.days = [];
+        out.deposits_by = [];
+        out.withdrawals_by = [];
+        out.liability = null;
+        out.top_depositors = [];
+        out.pending.withdrawals_stars = null;
+      }
+      res.json(out);
+    });
+    router.get("/admin/users", requireAdmin("users"), (req, res) => {
+      const q = String(req.query.q || "").trim();
+      let rows;
+      if (!q) rows = db.prepare("SELECT * FROM users ORDER BY created_at DESC LIMIT 50").all();
+      else if (/^\d+$/.test(q)) rows = db.prepare("SELECT * FROM users WHERE id = ? OR team_name LIKE ? LIMIT 50").all(+q, q + "%");
+      else rows = db.prepare("SELECT * FROM users WHERE team_name LIKE ? OR username LIKE ? OR first_name LIKE ? LIMIT 50").all(q + "%", q.replace(/^@/, "") + "%", q + "%");
+      res.json(rows.map((u) => ({ id: u.id, team_name: u.team_name, first_name: u.first_name, username: u.username, balance: C.r2(u.balance), level: C.levelInfo(u.xp).level, games: u.games, wins: u.wins, banned: !!u.banned })));
+    });
+    router.get("/admin/user/:id", requireAdmin("users"), (req, res) => {
+      const u = C.getUser(+req.params.id);
+      if (!u) return fail(res, "\u06A9\u0627\u0631\u0628\u0631 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F", 404);
+      res.json({
+        user: { ...C.publicUser(u), created_at: u.created_at, last_seen: u.last_seen, deposited: C.r2(u.deposited), withdrawn: C.r2(u.withdrawn), spent_shop: C.r2(u.spent_shop), is_admin: !!adminRow(u.id) },
+        tx: db.prepare("SELECT * FROM tx WHERE user_id = ? ORDER BY id DESC LIMIT 50").all(u.id),
+        deposits: db.prepare("SELECT * FROM deposits WHERE user_id = ? ORDER BY id DESC LIMIT 30").all(u.id),
+        withdrawals: db.prepare("SELECT * FROM withdrawals WHERE user_id = ? ORDER BY id DESC LIMIT 30").all(u.id),
+        matches: db.prepare("SELECT * FROM matches WHERE p1 = ? OR p2 = ? ORDER BY id DESC LIMIT 30").all(u.id, u.id)
+      });
+    });
+    router.post("/admin/user/:id/balance", requireAdmin("balance"), (req, res) => {
+      const uid = +req.params.id, amount = C.r2(+req.body.amount), reason = String(req.body.reason || "").slice(0, 200);
+      if (!C.getUser(uid) || !amount || !reason) return fail(res, "\u06A9\u0627\u0631\u0628\u0631\u060C \u0645\u0628\u0644\u063A \u0648 \u062F\u0644\u06CC\u0644 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A");
+      const ok = amount > 0 ? (C.creditTx(uid, amount, "admin", "\u0627\u0635\u0644\u0627\u062D \u0627\u062F\u0645\u06CC\u0646: " + reason), true) : C.debitTx(uid, -amount, "admin", "\u0627\u0635\u0644\u0627\u062D \u0627\u062F\u0645\u06CC\u0646: " + reason);
+      if (!ok) return fail(res, "\u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0627\u0631\u0628\u0631 \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A");
+      logAdmin(req.user.id, "balance", { uid, amount, reason });
+      res.json({ ok: true, user: C.publicUser(C.getUser(uid)) });
+    });
+    router.post("/admin/user/:id/avatar-remove", requireAdmin("users"), (req, res) => {
+      const id = +req.params.id;
+      db.prepare("UPDATE users SET avatar = NULL WHERE id = ?").run(id);
+      require_db().avatars.remove(id);
+      C.addMessage(id, "\u0639\u06A9\u0633 \u067E\u0631\u0648\u0641\u0627\u06CC\u0644 \u0634\u0645\u0627 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0630\u0641 \u0634\u062F.");
+      logAdmin(req.user.id, "avatar-remove", { id });
+      res.json({ ok: true });
+    });
+    router.post("/admin/user/:id/ban", requireAdmin("users"), (req, res) => {
+      const uid = +req.params.id;
+      if (adminRow(uid) && adminRow(uid).role === "owner") return fail(res, "\u0645\u0627\u0644\u06A9 \u0631\u0627 \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646 \u0645\u0633\u062F\u0648\u062F \u06A9\u0631\u062F");
+      db.prepare("UPDATE users SET banned = ? WHERE id = ?").run(req.body.banned ? 1 : 0, uid);
+      logAdmin(req.user.id, "ban", { uid, banned: !!req.body.banned });
+      res.json({ ok: true });
+    });
+    router.get("/admin/deposits", requireAdmin("deposits"), (req, res) => {
+      const st = String(req.query.status || "pending");
+      res.json(db.prepare(`SELECT d.*, u.team_name FROM deposits d LEFT JOIN users u ON u.id = d.user_id WHERE d.status = ? ORDER BY d.id DESC LIMIT 100`).all(st));
+    });
+    router.post("/admin/deposits/:id", requireAdmin("deposits"), (req, res) => {
+      const id = +req.params.id, action = req.body.action;
+      const r = db.transaction(() => {
+        const d = db.prepare("SELECT * FROM deposits WHERE id = ?").get(id);
+        if (!d || d.status !== "pending") return { err: "\u0627\u06CC\u0646 \u0648\u0627\u0631\u06CC\u0632 \u0642\u0628\u0644\u0627\u064B \u0628\u0631\u0631\u0633\u06CC \u0634\u062F\u0647 \u0627\u0633\u062A" };
+        if (action === "approve") {
+          const stars = req.body.stars != null && +req.body.stars > 0 ? C.r2(+req.body.stars) : d.stars;
+          db.prepare("UPDATE deposits SET status='approved', stars=?, admin_id=?, note=?, decided_at=? WHERE id=?").run(stars, req.user.id, req.body.note || null, C.now(), id);
+          C.credit(d.user_id, stars, "deposit", "\u0648\u0627\u0631\u06CC\u0632 " + d.method, "dep:" + id);
+          db.prepare("UPDATE users SET deposited = round(deposited + ?, 2) WHERE id = ?").run(stars, d.user_id);
+          C.addXp(d.user_id, stars);
+          return { d, stars };
+        }
+        if (action === "reject") {
+          db.prepare("UPDATE deposits SET status='rejected', admin_id=?, note=?, decided_at=? WHERE id=?").run(req.user.id, req.body.note || null, C.now(), id);
+          return { d };
+        }
+        return { err: "\u0639\u0645\u0644\u06CC\u0627\u062A \u0646\u0627\u0645\u0639\u062A\u0628\u0631" };
+      })();
+      if (r.err) return fail(res, r.err);
+      logAdmin(req.user.id, "deposit_" + action, { id });
+      notify.user(r.d.user_id, action === "approve" ? `\u2705 \u0648\u0627\u0631\u06CC\u0632 \u0634\u0645\u0627 \u062A\u0623\u06CC\u06CC\u062F \u0634\u062F \u0648 ${r.stars}\u2B50 \u0628\u0647 \u062D\u0633\u0627\u0628\u062A\u0627\u0646 \u0627\u0636\u0627\u0641\u0647 \u0634\u062F.` : `\u274C \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0648\u0627\u0631\u06CC\u0632 \u0634\u0645\u0627 \u0631\u062F \u0634\u062F.${req.body.note ? "\n\u062F\u0644\u06CC\u0644: " + req.body.note : ""}`);
+      res.json({ ok: true });
+    });
+    router.get("/admin/withdrawals", requireAdmin("withdrawals"), (req, res) => {
+      const st = String(req.query.status || "pending");
+      res.json(db.prepare(`SELECT w.*, u.team_name FROM withdrawals w LEFT JOIN users u ON u.id = w.user_id WHERE w.status = ? ORDER BY w.id DESC LIMIT 100`).all(st));
+    });
+    router.post("/admin/withdrawals/:id", requireAdmin("withdrawals"), (req, res) => {
+      const id = +req.params.id, action = req.body.action;
+      const r = db.transaction(() => {
+        const w = db.prepare("SELECT * FROM withdrawals WHERE id = ?").get(id);
+        if (!w || w.status !== "pending") return { err: "\u0627\u06CC\u0646 \u0628\u0631\u062F\u0627\u0634\u062A \u0642\u0628\u0644\u0627\u064B \u0628\u0631\u0631\u0633\u06CC \u0634\u062F\u0647 \u0627\u0633\u062A" };
+        if (action === "paid") {
+          db.prepare("UPDATE withdrawals SET status='paid', admin_id=?, ref=?, decided_at=? WHERE id=?").run(req.user.id, req.body.ref || null, C.now(), id);
+          db.prepare("UPDATE users SET withdrawn = round(withdrawn + ?, 2) WHERE id = ?").run(w.stars, w.user_id);
+          return { w };
+        }
+        if (action === "reject") {
+          db.prepare("UPDATE withdrawals SET status='rejected', admin_id=?, ref=?, decided_at=? WHERE id=?").run(req.user.id, req.body.ref || null, C.now(), id);
+          C.credit(w.user_id, w.stars, "refund", "\u0628\u0631\u06AF\u0634\u062A \u0628\u0631\u062F\u0627\u0634\u062A \u0631\u062F \u0634\u062F\u0647 #" + id, "wd:" + id);
+          return { w };
+        }
+        return { err: "\u0639\u0645\u0644\u06CC\u0627\u062A \u0646\u0627\u0645\u0639\u062A\u0628\u0631" };
+      })();
+      if (r.err) return fail(res, r.err);
+      logAdmin(req.user.id, "withdraw_" + action, { id });
+      notify.user(r.w.user_id, action === "paid" ? `\u2705 \u0628\u0631\u062F\u0627\u0634\u062A ${r.w.amount_out} ${r.w.currency} \u0627\u0646\u062C\u0627\u0645 \u0634\u062F.${req.body.ref ? "\n\u06A9\u062F \u067E\u06CC\u06AF\u06CC\u0631\u06CC: " + req.body.ref : ""}` : `\u274C \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0628\u0631\u062F\u0627\u0634\u062A \u0634\u0645\u0627 \u0631\u062F \u0634\u062F \u0648 ${r.w.stars}\u2B50 \u0628\u0647 \u062D\u0633\u0627\u0628\u062A\u0627\u0646 \u0628\u0631\u06AF\u0634\u062A.${req.body.ref ? "\n\u062F\u0644\u06CC\u0644: " + req.body.ref : ""}`);
+      res.json({ ok: true });
+    });
+    router.get("/admin/items", requireAdmin("shop"), (req, res) => {
+      res.json({ formations: C.listItems("formation", true), characters: C.listItems("character", true), emojis: C.listItems("emoji", true) });
+    });
+    router.post("/admin/items", requireAdmin("shop"), (req, res) => {
+      const b = req.body, kind = b.kind;
+      if (!["character", "formation", "emoji"].includes(kind)) return fail(res, "\u0646\u0648\u0639 \u0646\u0627\u0645\u0639\u062A\u0628\u0631");
+      const name = String(b.name || "").trim().slice(0, 40);
+      if (!name) return fail(res, "\u0627\u0633\u0645 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A");
+      const data = b.data && typeof b.data === "object" ? b.data : {};
+      if (kind === "character") {
+        data.power = Math.max(1, Math.min(100, Math.round(+data.power || 60)));
+        data.image = data.image ? String(data.image).slice(0, 500) : null;
+      }
+      if (kind === "formation" && !E.validLayout(data.pts)) return fail(res, "\u0686\u06CC\u062F\u0645\u0627\u0646 \u062A\u0631\u06A9\u06CC\u0628 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A (5 \u0646\u0642\u0637\u0647 \u062F\u0631 \u0646\u06CC\u0645\u0647 \u062E\u0648\u062F\u06CC)");
+      if (kind === "emoji") data.e = String(data.e || name).slice(0, 16);
+      const price = Math.max(0, C.r2(+b.price || 0)), active = b.active === false ? 0 : 1, sale = b.sale_open === false ? 0 : 1, sort = +b.sort || 0;
+      if (b.id) {
+        const old = C.itemById(+b.id);
+        if (!old) return fail(res, "\u0622\u06CC\u062A\u0645 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F", 404);
+        if (old.data.free) data.free = true;
+        db.prepare("UPDATE items SET name=?, data=?, price=?, active=?, sale_open=?, sort=? WHERE id=?").run(name, JSON.stringify(data), price, active, sale, sort, +b.id);
+        logAdmin(req.user.id, "item_update", { id: +b.id, name, price, data });
+      } else {
+        const r = db.prepare("INSERT INTO items (kind, name, data, price, active, sale_open, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(kind, name, JSON.stringify(data), price, active, sale, sort, C.now());
+        logAdmin(req.user.id, "item_create", { id: r.lastInsertRowid, kind, name });
+      }
+      res.json({ ok: true });
+    });
+    var SECRET_KEYS = ["gateway_zarinpal_merchant", "gateway_zibal_merchant", "gateway_nextpay_api_key", "gateway_generic_api_key", "gateway_generic_webhook_secret"];
+    router.get("/admin/settings", requireAdmin("settings"), (req, res) => {
+      const s = allSettings();
+      for (const k of SECRET_KEYS) if (s[k]) s[k] = "\u2022\u2022\u2022\u2022" + String(s[k]).slice(-4);
+      res.json({ settings: s, webhook_url: `${(process.env.PUBLIC_URL || "").replace(/\/$/, "")}/api/pay/webhook/generic`, callback_base: `${(process.env.PUBLIC_URL || "").replace(/\/$/, "")}/api/pay/callback/` });
+    });
+    router.get("/admin/announce", requireAdmin("msgs"), (req, res) => {
+      const list = db.prepare("SELECT * FROM announcements ORDER BY id DESC LIMIT 40").all();
+      res.json({ list, now: C.now(), users: db.prepare("SELECT COUNT(*) n FROM users WHERE banned = 0").get().n });
+    });
+    router.post("/admin/announce", requireAdmin("msgs"), (req, res) => {
+      const text = String(req.body.text || "").trim().slice(0, 1e3);
+      if (text.length < 2) return fail(res, "\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645 \u062E\u0627\u0644\u06CC \u0627\u0633\u062A");
+      const inGame = req.body.in_game ? 1 : 0, viaBot = req.body.via_bot ? 1 : 0;
+      if (!inGame && !viaBot) return fail(res, "\u062D\u062F\u0627\u0642\u0644 \u06CC\u06A9\u06CC \u0627\u0632 \xAB\u062F\u0627\u062E\u0644 \u0628\u0627\u0632\u06CC\xBB \u06CC\u0627 \xAB\u0631\u0628\u0627\u062A\xBB \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646");
+      const hours = Math.min(168, Math.max(1, Math.round(+req.body.hours || 24)));
+      let target = null;
+      if (req.body.target != null && String(req.body.target).trim() !== "") {
+        target = Math.round(+req.body.target);
+        if (!C.getUser(target)) return fail(res, "\u06A9\u0627\u0631\u0628\u0631\u06CC \u0628\u0627 \u0627\u06CC\u0646 \u0622\u06CC\u062F\u06CC \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F");
+      }
+      const ids = target ? [target] : db.prepare("SELECT id FROM users WHERE banned = 0").all().map((r) => r.id);
+      const t = C.now();
+      const id = db.prepare("INSERT INTO announcements (text, created_at, expires_at, by_user, in_game, via_bot, target) VALUES (?, ?, ?, ?, ?, ?, ?)").run(text, t, t + hours * 36e5, req.user.id, inGame, viaBot, target).lastInsertRowid;
+      if (viaBot) {
+        let i = 0;
+        const tick = setInterval(() => {
+          const batch = ids.slice(i, i + 25);
+          i += 25;
+          if (!batch.length) return clearInterval(tick);
+          batch.forEach((u) => notifyBot(u, "\u{1F4E2} " + text));
+          try {
+            db.prepare("UPDATE announcements SET bot_count = ? WHERE id = ?").run(Math.min(i, ids.length), id);
+          } catch (e) {
+          }
+        }, 1100);
+      }
+      logAdmin(req.user.id, "announce", { id: Number(id), count: ids.length, inGame, viaBot, target });
+      res.json({ ok: true, id: Number(id), count: ids.length });
+    });
+    router.post("/admin/announce/delete", requireAdmin("msgs"), (req, res) => {
+      db.prepare("UPDATE announcements SET deleted = 1 WHERE id = ?").run(+req.body.id || 0);
+      logAdmin(req.user.id, "announce_delete", { id: +req.body.id || 0 });
+      res.json({ ok: true });
+    });
+    router.post("/admin/broadcast", requireAdmin("msgs"), (req, res) => {
+      const text = String(req.body.text || "").trim().slice(0, 1e3);
+      if (text.length < 2) return fail(res, "\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645 \u062E\u0627\u0644\u06CC \u0627\u0633\u062A");
+      const ids = db.prepare("SELECT id FROM users WHERE banned = 0").all().map((r) => r.id);
+      db.transaction(() => {
+        for (const id of ids) C.addMessage(id, "\u{1F4E2} " + text, "admin");
+      })();
+      let i = 0;
+      const tick = setInterval(() => {
+        const batch = ids.slice(i, i + 25);
+        i += 25;
+        if (!batch.length) return clearInterval(tick);
+        batch.forEach((id) => notifyBot(id, "\u{1F4E2} " + text));
+      }, 1100);
+      logAdmin(req.user.id, "broadcast", { count: ids.length });
+      res.json({ ok: true, count: ids.length });
+    });
+    var notifyBot = (id, t) => {
+      try {
+        (notify.botOnly || (() => {
+        }))(id, t);
+      } catch (e) {
+      }
+    };
+    router.post("/admin/backup", requireAdmin("admins"), async (req, res) => {
+      const data = SEC.backup(), json = JSON.stringify(data);
+      const counts = Object.fromEntries(Object.entries(data.tables).map(([k, v]) => [k, v.length]));
+      const name = `golstar_backup_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`;
+      logAdmin(req.user.id, "backup", { bytes: json.length, counts });
+      if (process.env.DEV_AUTH === "1" && req.query.download) return res.json(data);
+      if (!notify.document) return fail(res, "\u0631\u0628\u0627\u062A \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A");
+      try {
+        await notify.document(req.user.id, name, json, `\u{1F5C4} \u0646\u0633\u062E\u0647 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646 Gol Star
+${Object.entries(counts).map(([k, v]) => k + ": " + v).join("\n")}`);
+      } catch (e) {
+        console.error("backup send:", e.message);
+        return fail(res, "\u0627\u0631\u0633\u0627\u0644 \u0641\u0627\u06CC\u0644 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646 \u062F\u0631 \u062A\u0644\u06AF\u0631\u0627\u0645 \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F");
+      }
+      res.json({ ok: true, bytes: json.length, counts, name });
+    });
+    router.get("/admin/security", requireAdmin("admins"), (req, res) => {
+      const min = Math.max(1, Math.min(3, +req.query.min || 1));
+      const events = db.prepare(`SELECT e.*, u.team_name FROM security_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.severity >= ? ORDER BY e.id DESC LIMIT 200`).all(min);
+      const since = Date.now() - 24 * 36e5;
+      const summary = db.prepare("SELECT severity, COUNT(*) n FROM security_events WHERE created_at >= ? GROUP BY severity").all(since);
+      const unreviewed = db.prepare("SELECT COUNT(*) n FROM security_events WHERE reviewed = 0 AND severity >= 2").get().n;
+      res.json({ events, summary, unreviewed });
+    });
+    router.post("/admin/security/review", requireAdmin("admins"), (req, res) => {
+      if (req.body.all) db.prepare("UPDATE security_events SET reviewed = 1 WHERE reviewed = 0").run();
+      else db.prepare("UPDATE security_events SET reviewed = 1 WHERE id = ?").run(+req.body.id);
+      res.json({ ok: true });
+    });
+    router.get("/admin/reconcile", requireAdmin("admins"), (req, res) => {
+      const r = SEC.reconcile();
+      if (r.mismatched.length || r.negative.length) SEC.event("balance_mismatch", "high", { data: { mismatched: r.mismatched.slice(0, 5), negative: r.negative.slice(0, 5) } });
+      res.json(r);
+    });
+    router.post("/admin/spin-budget", requireAdmin("settings"), (req, res) => {
+      const amount = C.r2(+req.body.amount);
+      if (!isFinite(amount) || !amount) return fail(res, "\u0645\u0642\u062F\u0627\u0631 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+      const nb = C.r2(spinBudget() + amount);
+      if (nb < 0) return fail(res, "\u0627\u0639\u062A\u0628\u0627\u0631 \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u062F \u0645\u0646\u0641\u06CC \u0634\u0648\u062F");
+      setSetting("spin_budget", nb);
+      logAdmin(req.user.id, "spin_budget", { amount, budget: nb });
+      res.json({ ok: true, budget: nb });
+    });
+    router.post("/admin/settings", requireAdmin("settings"), (req, res) => {
+      const changed = {};
+      for (const [k, v] of Object.entries(req.body || {})) {
+        if (!(k in DEFAULT_SETTINGS)) continue;
+        if (SECRET_KEYS.includes(k) && String(v).startsWith("\u2022\u2022\u2022\u2022")) continue;
+        const def = DEFAULT_SETTINGS[k];
+        let val = v;
+        if (typeof def === "number") {
+          val = +v;
+          if (!isFinite(val) || val < 0) return fail(res, `\u0645\u0642\u062F\u0627\u0631 ${k} \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
+        } else if (typeof def === "boolean") val = !!v;
+        else if (Array.isArray(def)) {
+          if (!Array.isArray(v) || !v.length || v.some((x) => !(+x > 0 || k === "spin_prizes" && +x === 0)) || k.startsWith("spin_") && v.length !== 8) return fail(res, `\u0645\u0642\u062F\u0627\u0631 ${k} \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
+          val = v.map(Number);
+        } else val = String(v).trim();
+        if (k === "channel_url" && val && !/^https:\/\/t\.me\/[\w+]/.test(val)) return fail(res, "\u0644\u06CC\u0646\u06A9 \u06A9\u0627\u0646\u0627\u0644 \u0628\u0627\u06CC\u062F \u0645\u062B\u0644 https://t.me/channel \u0628\u0627\u0634\u062F");
+        if (k === "report_chat" && val && !/^(@[A-Za-z0-9_]{4,}|-?\d{5,})$/.test(val)) return fail(res, "\u0622\u06CC\u062F\u06CC \u06A9\u0627\u0646\u0627\u0644 \u06AF\u0632\u0627\u0631\u0634\u0627\u062A \u0628\u0627\u06CC\u062F \u0645\u062B\u0644 @channel \u06CC\u0627 -100123456 \u0628\u0627\u0634\u062F");
+        if (k === "gateway_active" && !["none", "zarinpal", "zibal", "nextpay", "generic"].includes(val)) return fail(res, "\u062F\u0631\u06AF\u0627\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631");
+        setSetting(k, val);
+        changed[k] = SECRET_KEYS.includes(k) ? "(secret)" : val;
+      }
+      logAdmin(req.user.id, "settings", changed);
+      res.json({ ok: true });
+    });
+    router.post("/admin/report/test", requireAdmin("settings"), async (req, res) => {
+      const chat = String(getSetting("report_chat") || "").trim();
+      if (!chat) return fail(res, "\u0627\u0648\u0644 \u0622\u06CC\u062F\u06CC \u06A9\u0627\u0646\u0627\u0644 \u06AF\u0632\u0627\u0631\u0634\u0627\u062A \u0631\u0627 \u062F\u0631 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0630\u062E\u06CC\u0631\u0647 \u06A9\u0646\u06CC\u062F");
+      if (!notify.chat) return fail(res, "\u0631\u0628\u0627\u062A \u0648\u0635\u0644 \u0646\u06CC\u0633\u062A");
+      try {
+        await notify.chat(chat, `\u2705 \u0627\u062A\u0635\u0627\u0644 \u06A9\u0627\u0646\u0627\u0644 \u06AF\u0632\u0627\u0631\u0634\u0627\u062A Gol Star \u0628\u0631\u0642\u0631\u0627\u0631 \u0627\u0633\u062A.
+\u{1F552} ${C.tehranStamp(C.now())}`);
+        res.json({ ok: true });
+      } catch (e) {
+        fail(res, "\u0627\u0631\u0633\u0627\u0644 \u0646\u0634\u062F: \u0645\u0637\u0645\u0626\u0646 \u0634\u0648\u06CC\u062F \u0631\u0628\u0627\u062A \u0627\u062F\u0645\u06CC\u0646 \u06A9\u0627\u0646\u0627\u0644 \u0627\u0633\u062A \u0648 \u0622\u06CC\u062F\u06CC \u062F\u0631\u0633\u062A \u0627\u0633\u062A (" + String(e.description || e.message || e).slice(0, 120) + ")");
+      }
+    });
+    router.get("/admin/admins", requireAdmin("admins"), (req, res) => {
+      const rows = db.prepare("SELECT a.*, u.team_name, u.first_name, u.username FROM admins a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.created_at").all();
+      res.json({ admins: rows.map((r) => ({ ...r, perms: JSON.parse(r.perms), role_label: ROLE_LABELS[r.role] })), roles: ROLE_LABELS, role_perms: ROLE_PERMS, all_perms: ALL_PERMS });
+    });
+    router.post("/admin/admins", requireAdmin("admins"), (req, res) => {
+      const uid = +req.body.user_id, role = String(req.body.role || "");
+      if (!(uid > 0) || !ROLE_PERMS[role] || role === "owner") return fail(res, "\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0648 \u0633\u0645\u062A \u0645\u0639\u062A\u0628\u0631 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A");
+      const ex = adminRow(uid);
+      if (ex && ex.role === "owner") return fail(res, "\u0633\u0645\u062A \u0645\u0627\u0644\u06A9 \u0642\u0627\u0628\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0646\u06CC\u0633\u062A");
+      const perms = Array.isArray(req.body.perms) ? [...new Set(req.body.perms.filter((p) => ALL_PERMS.includes(p)))] : ROLE_PERMS[role];
+      if (!perms.length) return fail(res, "\u062D\u062F\u0627\u0642\u0644 \u06CC\u06A9 \u0628\u062E\u0634 \u0631\u0627 \u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u0627\u062F\u0645\u06CC\u0646 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F");
+      db.prepare("INSERT INTO admins (user_id, role, perms, added_by, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET role=excluded.role, perms=excluded.perms").run(uid, role, JSON.stringify(perms), req.user.id, C.now());
+      logAdmin(req.user.id, "admin_set", { uid, role, perms });
+      notify.user(uid, `\u{1F6E1} \u0634\u0645\u0627 \u0628\u0647\u200C\u0639\u0646\u0648\u0627\u0646 \u0627\u062F\u0645\u06CC\u0646 (${ROLE_LABELS[role]}) Gol Star \u0627\u0636\u0627\u0641\u0647 \u0634\u062F\u06CC\u062F.`);
+      res.json({ ok: true });
+    });
+    router.delete("/admin/admins/:id", requireAdmin("admins"), (req, res) => {
+      const uid = +req.params.id, a = adminRow(uid);
+      if (!a) return fail(res, "\u0627\u062F\u0645\u06CC\u0646 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F", 404);
+      if (a.role === "owner") return fail(res, "\u0645\u0627\u0644\u06A9 \u0631\u0627 \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646 \u062D\u0630\u0641 \u06A9\u0631\u062F");
+      db.prepare("DELETE FROM admins WHERE user_id = ?").run(uid);
+      unlocked.delete(uid);
+      logAdmin(req.user.id, "admin_remove", { uid });
+      res.json({ ok: true });
+    });
+    router.get("/admin/log", requireAdmin("admins"), (req, res) => {
+      res.json(db.prepare("SELECT * FROM admin_log ORDER BY id DESC LIMIT 100").all());
+    });
+    module.exports = { router, notify, api, publicSettings, adminRow, ROLE_PERMS };
+  }
+});
+
+// cloudflare/shims/ws.js
+var require_ws = __commonJS({
+  "cloudflare/shims/ws.js"(exports, module) {
+    "use strict";
+    var Sock = class {
+      constructor(ws) {
+        this.ws = ws;
+        this.h = { message: [], close: [], pong: [], error: [] };
+        this.closed = false;
+        ws.addEventListener("message", (e) => this.h.message.forEach((f) => f(typeof e.data === "string" ? e.data : new TextDecoder().decode(e.data))));
+        const done = () => {
+          if (this.closed) return;
+          this.closed = true;
+          this.h.close.forEach((f) => f());
+        };
+        ws.addEventListener("close", done);
+        ws.addEventListener("error", done);
+      }
+      get readyState() {
+        return this.closed ? 3 : this.ws.readyState;
+      }
+      on(ev, f) {
+        (this.h[ev] || (this.h[ev] = [])).push(f);
+        return this;
+      }
+      send(d) {
+        if (!this.closed) try {
+          this.ws.send(d);
+        } catch (e) {
+        }
+      }
+      close(code, reason) {
+        try {
+          this.ws.close(code || 1e3, reason || "");
+        } catch (e) {
+        }
+        if (!this.closed) {
+          this.closed = true;
+          this.h.close.forEach((f) => f());
+        }
+      }
+      terminate() {
+        this.close(1e3, "terminate");
+      }
+      ping() {
+        this.h.pong.forEach((f) => f());
+      }
+      // پینگ را خود Cloudflare انجام می‌دهد
+    };
+    var WebSocketServer = class {
+      constructor() {
+        this.clients = /* @__PURE__ */ new Set();
+        this.h = [];
+        globalThis.__GS_WSS = this;
+      }
+      on(ev, f) {
+        if (ev === "connection") this.h.push(f);
+        return this;
+      }
+      accept(cfWs, req) {
+        const s = new Sock(cfWs);
+        this.clients.add(s);
+        s.on("close", () => this.clients.delete(s));
+        this.h.forEach((f) => f(s, req));
+      }
+    };
+    module.exports = { WebSocketServer, WebSocket: { OPEN: 1 } };
+  }
+});
+
+// cloudflare/shims/url.js
+var require_url = __commonJS({
+  "cloudflare/shims/url.js"(exports, module) {
+    "use strict";
+    function parse(u, q) {
+      const x = new URL(u, "http://x");
+      return { pathname: x.pathname, search: x.search, query: q ? Object.fromEntries(x.searchParams) : x.search.slice(1) };
+    }
+    module.exports = { parse };
+  }
+});
+
+// server/src/game.js
+var require_game = __commonJS({
+  "server/src/game.js"(exports, module) {
+    var { WebSocketServer } = require_ws();
+    var url = require_url();
+    var { db, getSetting } = require_db();
+    var C = require_core();
+    var auth = require_auth();
+    var E = require_engine();
+    var SEC = require_security();
+    var clients = /* @__PURE__ */ new Map();
+    var queues = /* @__PURE__ */ new Map();
+    var matches = /* @__PURE__ */ new Map();
+    var userMatch = /* @__PURE__ */ new Map();
+    var tourneys = /* @__PURE__ */ new Map();
+    var userTourney = /* @__PURE__ */ new Map();
+    var notifyUser = async () => {
+    };
+    var DEV = () => process.env.DEV_AUTH === "1";
+    var send = (uid, msg) => {
+      const c2 = clients.get(uid);
+      if (c2 && c2.ws.readyState === 1) c2.ws.send(JSON.stringify(msg));
+    };
+    var userBrief = (uid) => {
+      const u = C.getUser(uid);
+      return u ? { id: u.id, team_name: u.team_name || "Player" + String(u.id).slice(-4), level: C.levelInfo(u.xp).level, emblem: u.emblem || "star", avatar: u.avatar || null } : { id: uid, team_name: "?", level: 0 };
+    };
+    var emojiOwned = (uid, e) => {
+      const it = db.prepare("SELECT * FROM items WHERE kind='emoji' AND active=1 AND json_extract(data,'$.e') = ?").get(e);
+      if (!it) return false;
+      const d = JSON.parse(it.data || "{}");
+      return it.price <= 0 || d.free || !!db.prepare("SELECT 1 FROM inventory WHERE user_id=? AND item_id=?").get(uid, it.id);
+    };
+    function createMatch(p1, p2, opts) {
+      const id = db.prepare("INSERT INTO matches (mode, entry, tourney_id, p1, p2, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(opts.mode, opts.entry || 0, opts.tourneyId || null, p1, p2, C.now()).lastInsertRowid;
+      const t1 = C.teamConfig(p1), t2 = C.teamConfig(p2);
+      const m = {
+        id,
+        mode: opts.mode,
+        entry: opts.entry || 0,
+        prize: opts.prize || 0,
+        tourneyId: opts.tourneyId || null,
+        round: opts.round,
+        players: { blue: p1, red: p2 },
+        cfg: { blue: t1, red: t2 },
+        pendingFormation: {},
+        state: E.createState(t1, t2),
+        score: { blue: 0, red: 0 },
+        turn: Math.random() < 0.5 ? "blue" : "red",
+        phase: "starting",
+        deadline: 0,
+        busyUntil: 0,
+        offline: {},
+        lastEmoji: {},
+        finished: false,
+        kickoff: true,
+        // اولین ضربه بعد از شروع/گل: اگر مستقیم گل شود حساب نمی‌شود
+        clock: getSetting("match_seconds") * 1e3,
+        clockAt: 0,
+        golden: false
+        // ساعت بازی (فقط در نوبت و حرکت توپ کم می‌شود)
+      };
+      matches.set(id, m);
+      userMatch.set(p1, id);
+      userMatch.set(p2, id);
+      for (const team of ["blue", "red"]) sendMatchState(m, team);
+      m.busyUntil = Date.now() + 1500;
+      setTimeout(() => startTurn(m, m.turn), 1500);
+      return m;
+    }
+    function teamOf(m, uid) {
+      return m.players.blue === uid ? "blue" : m.players.red === uid ? "red" : null;
+    }
+    function sendMatchState(m, team) {
+      const uid = m.players[team], opp = team === "blue" ? "red" : "blue";
+      send(uid, {
+        t: "match",
+        id: m.id,
+        mode: m.mode,
+        entry: m.entry,
+        prize: m.prize,
+        round: m.round,
+        tourney_id: m.tourneyId,
+        you: team,
+        me: userBrief(uid),
+        opp: userBrief(m.players[opp]),
+        bodies: m.state.bodies.map((b) => ({ x: b.x, y: b.y, team: b.team, num: b.num, power: b.power || 0, homeX: b.homeX, homeY: b.homeY })),
+        chars: { blue: m.cfg.blue.chars, red: m.cfg.red.chars },
+        score: m.score,
+        turn: m.turn,
+        phase: m.phase,
+        deadline: m.deadline ? m.deadline - Date.now() : null,
+        clock: Math.max(0, m.clock),
+        golden: m.golden,
+        match_seconds: getSetting("match_seconds"),
+        opp_online: !m.offline[opp]
+      });
+    }
+    function broadcast(m, msg) {
+      send(m.players.blue, msg);
+      send(m.players.red, msg);
+    }
+    function tickClock(m) {
+      const nowT = Date.now();
+      if (m.clockAt && !m.golden && (m.phase === "aim" || m.phase === "moving" || m.phase === "goal")) m.clock -= nowT - m.clockAt;
+      m.clockAt = nowT;
+    }
+    function timeUp(m) {
+      if (m.golden || m.clock > 0 || m.finished) return false;
+      if (m.score.blue !== m.score.red) {
+        m.phase = "over";
+        broadcast(m, { t: "timeup", score: m.score });
+        setTimeout(() => finishMatch(m, m.score.blue > m.score.red ? "blue" : "red", "time"), 1500);
+        return true;
+      }
+      m.golden = true;
+      m.clock = 0;
+      broadcast(m, { t: "golden" });
+      return false;
+    }
+    function startTurn(m, team) {
+      if (m.finished) return;
+      tickClock(m);
+      if (timeUp(m)) return;
+      m.turn = team;
+      m.phase = "aim";
+      const ms = getSetting("turn_seconds") * 1e3;
+      m.deadline = Date.now() + ms;
+      broadcast(m, { t: "turn", team, ms, clock: Math.max(0, m.clock), golden: m.golden });
+    }
+    function applyFormationChanges(m) {
+      for (const team of ["blue", "red"]) {
+        const name = m.pendingFormation[team];
+        if (!name) continue;
+        const cfg = C.teamConfig(m.players[team]);
+        m.cfg[team] = cfg;
+        const discs = m.state.bodies.filter((b) => b.team === team);
+        cfg.pts.forEach(([fx, fy], i) => {
+          const d = discs[i];
+          if (!d) return;
+          d.homeX = team === "blue" ? E.W * fx : E.W * (1 - fx);
+          d.homeY = team === "blue" ? E.H - fy : fy;
+        });
+        delete m.pendingFormation[team];
+      }
+    }
+    function handleShot(m, uid, msg) {
+      const team = teamOf(m, uid);
+      if (!team || m.phase !== "aim" || m.turn !== team) return;
+      const idx = +msg.idx, body = m.state.bodies[idx];
+      if (!body || body.team !== team) {
+        SEC.event("shot_invalid_disc", "medium", { userId: uid, data: { match: m.id, idx: msg.idx } });
+        return;
+      }
+      const v = E.clampShot(body, +msg.vx, +msg.vy);
+      if (!v) return;
+      const asked = Math.hypot(+msg.vx, +msg.vy), allowed = Math.hypot(v.vx, v.vy);
+      if (asked > allowed * 1.05) SEC.event("shot_speed_tamper", "high", { userId: uid, data: { match: m.id, asked: Math.round(asked), max: Math.round(allowed) } });
+      tickClock(m);
+      m.phase = "moving";
+      const kickoffShot = m.kickoff;
+      m.kickoff = false;
+      const start = E.snapshot(m.state);
+      body.vx = v.vx;
+      body.vy = v.vy;
+      const dt = 1 / 240;
+      let steps = 0, goal = null;
+      for (; steps < 240 * 10; steps++) {
+        E.step(m.state, dt);
+        goal = E.checkGoal(m.state);
+        if (goal) break;
+        if (steps % 8 === 0 && E.allStopped(m.state)) break;
+      }
+      for (const b of m.state.bodies) {
+        b.vx = 0;
+        b.vy = 0;
+      }
+      const returned = goal ? [] : E.returnDiscsFromGoals(m.state).map((b) => m.state.bodies.indexOf(b));
+      const duration = Math.round(steps * dt * 1e3);
+      broadcast(m, { t: "shot", team, idx, vx: v.vx, vy: v.vy, start, end: E.snapshot(m.state), goal, returned, duration });
+      const after = duration + 400;
+      m.busyUntil = Date.now() + after;
+      setTimeout(() => {
+        if (m.finished) return;
+        if (goal && kickoffShot) noGoal(m, team);
+        else if (goal) onGoal(m, goal);
+        else startTurn(m, team === "blue" ? "red" : "blue");
+      }, after);
+    }
+    function noGoal(m, team) {
+      tickClock(m);
+      m.phase = "goal";
+      E.resetPositions(m.state);
+      applyFormationChanges(m);
+      E.resetPositions(m.state);
+      m.kickoff = true;
+      broadcast(m, { t: "nogoal", team, reset: E.snapshot(m.state), homes: m.state.bodies.map((b) => [b.homeX, b.homeY]) });
+      m.busyUntil = Date.now() + 2300;
+      setTimeout(() => startTurn(m, team), 2300);
+    }
+    function onGoal(m, scorer) {
+      tickClock(m);
+      m.score[scorer]++;
+      m.phase = "goal";
+      if (m.golden) {
+        broadcast(m, { t: "goal", scorer, score: m.score, final: true });
+        setTimeout(() => finishMatch(m, scorer, "goals"), 1500);
+        return;
+      }
+      E.resetPositions(m.state);
+      applyFormationChanges(m);
+      E.resetPositions(m.state);
+      m.kickoff = true;
+      broadcast(m, { t: "goal", scorer, score: m.score, clock: Math.max(0, m.clock), reset: E.snapshot(m.state), homes: m.state.bodies.map((b) => [b.homeX, b.homeY]) });
+      m.busyUntil = Date.now() + 2300;
+      setTimeout(() => startTurn(m, scorer === "blue" ? "red" : "blue"), 2300);
+    }
+    function finishMatch(m, winnerTeam, reason, refund) {
+      if (m.finished) return;
+      m.finished = true;
+      m.phase = "over";
+      const winner = winnerTeam ? m.players[winnerTeam] : null;
+      const loser = winnerTeam ? m.players[winnerTeam === "blue" ? "red" : "blue"] : null;
+      db.prepare("UPDATE matches SET winner = ?, score = ?, reason = ?, finished_at = ? WHERE id = ?").run(winner, `${m.score.blue}-${m.score.red}`, reason, C.now(), m.id);
+      db.transaction(() => {
+        for (const team of ["blue", "red"]) {
+          const uid = m.players[team], opp = team === "blue" ? "red" : "blue";
+          db.prepare("UPDATE users SET games = games + 1, wins = wins + ?, losses = losses + ?, goals_for = goals_for + ?, goals_against = goals_against + ? WHERE id = ?").run(uid === winner ? 1 : 0, uid === loser ? 1 : 0, m.score[team], m.score[opp], uid);
+          if (!refund) {
+            const N = Math.max(1, Math.round(getSetting("spin_games") || 5));
+            db.prepare("UPDATE users SET spins = spins + (spin_progress + 1) / CAST(? AS INTEGER), spin_progress = (spin_progress + 1) % CAST(? AS INTEGER) WHERE id = ?").run(N, N, uid);
+            const xp = (+getSetting("xp_per_game") || 0) + (uid === winner ? +getSetting("xp_per_win") || 0 : 0);
+            if (xp > 0) C.addXp(uid, xp);
+            C.qualifyInvite(uid);
+          }
+        }
+        if (refund && m.mode === "room") {
+          for (const uid of [m.players.blue, m.players.red]) C.credit(uid, m.entry, "refund", "\u0628\u0631\u06AF\u0634\u062A \u0648\u0631\u0648\u062F\u06CC\u0647 (\u0645\u0634\u06A9\u0644 \u0627\u062A\u0635\u0627\u0644)", "match:" + m.id);
+        } else if (m.mode === "room" && winner) {
+          db.prepare("UPDATE matches SET fee = ? WHERE id = ?").run(C.r2(m.entry * 2 - m.prize), m.id);
+          C.credit(winner, m.prize, "prize", `\u0628\u0631\u062F \u0645\u0633\u0627\u0628\u0642\u0647 ${m.entry}\u2B50`, "match:" + m.id);
+          db.prepare("UPDATE users SET prize_won = round(prize_won + ?, 2) WHERE id = ?").run(m.prize, winner);
+        }
+      })();
+      for (const team of ["blue", "red"]) {
+        const uid = m.players[team];
+        send(uid, {
+          t: "end",
+          winner: winnerTeam,
+          you: team,
+          reason,
+          score: m.score,
+          mode: m.mode,
+          entry: m.entry,
+          payout: m.mode === "room" ? refund ? m.entry : uid === winner ? m.prize : 0 : 0,
+          refund: !!refund,
+          balance: C.r2(C.getUser(uid).balance),
+          tourney_id: m.tourneyId
+        });
+        userMatch.delete(uid);
+      }
+      matches.delete(m.id);
+      if (m.tourneyId) tourneyMatchEnded(m, winner || m.players.blue);
+    }
+    function joinRoomQueue(uid, entry, ip) {
+      const rooms = getSetting("rooms");
+      if (!rooms.includes(entry)) return send(uid, { t: "error", message: "\u0633\u0627\u0644\u0646 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A" });
+      if (userMatch.has(uid) || userTourney.has(uid) || inAnyQueue(uid)) return send(uid, { t: "error", message: "\u0634\u0645\u0627 \u062F\u0631 \u06CC\u06A9 \u0645\u0633\u0627\u0628\u0642\u0647 \u06CC\u0627 \u0635\u0641 \u062F\u06CC\u06AF\u0631 \u0647\u0633\u062A\u06CC\u062F" });
+      const u = C.getUser(uid);
+      if (!u.team_name) return send(uid, { t: "error", message: "\u0627\u0648\u0644 \u0627\u0633\u0645 \u062A\u06CC\u0645 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F" });
+      const paid = db.transaction(() => {
+        if (!C.debit(uid, entry, "entry", `\u0648\u0631\u0648\u062F\u06CC\u0647 \u0633\u0627\u0644\u0646 ${entry}\u2B50`, null)) return false;
+        db.prepare("INSERT OR REPLACE INTO room_queue (user_id, entry, created_at) VALUES (?, ?, ?)").run(uid, entry, C.now());
+        return true;
+      })();
+      if (!paid) return send(uid, { t: "error", code: "balance", message: "\u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A" });
+      const q = queues.get(entry) || [];
+      const idx = q.findIndex((x) => x.uid !== uid && (DEV() || x.ip !== ip));
+      if (idx >= 0) {
+        const other = q.splice(idx, 1)[0];
+        queues.set(entry, q);
+        const prize = C.r2(entry * 2 * (1 - getSetting("room_commission") / 100));
+        db.transaction(() => {
+          db.prepare("DELETE FROM room_queue WHERE user_id IN (?, ?)").run(other.uid, uid);
+          createMatch(other.uid, uid, { mode: "room", entry, prize });
+        })();
+        SEC.checkPairing(other.uid, uid);
+      } else {
+        q.push({ uid, ip, at: Date.now() });
+        queues.set(entry, q);
+        send(uid, { t: "queued", mode: "room", entry, balance: C.r2(C.getUser(uid).balance) });
+      }
+    }
+    function inAnyQueue(uid) {
+      for (const q of queues.values()) if (q.some((x) => x.uid === uid)) return true;
+      return false;
+    }
+    function cancelQueue(uid) {
+      for (const [entry, q] of queues) {
+        const i = q.findIndex((x) => x.uid === uid);
+        if (i >= 0) {
+          q.splice(i, 1);
+          db.transaction(() => {
+            const row = db.prepare("DELETE FROM room_queue WHERE user_id = ?").run(uid);
+            if (row.changes === 1) C.credit(uid, entry, "refund", "\u0644\u063A\u0648 \u062C\u0633\u062A\u062C\u0648\u06CC \u062D\u0631\u06CC\u0641", null);
+          })();
+          send(uid, { t: "cancelled", balance: C.r2(C.getUser(uid).balance) });
+          return true;
+        }
+      }
+      const tid = userTourney.get(uid), T = tid && tourneys.get(tid);
+      if (T && T.status === "waiting") {
+        T.players = T.players.filter((p) => p.id !== uid);
+        userTourney.delete(uid);
+        C.creditTx(uid, T.entry, "refund", "\u0627\u0646\u0635\u0631\u0627\u0641 \u0627\u0632 \u062A\u0648\u0631\u0646\u0645\u0646\u062A", "t:" + T.id);
+        if (!T.players.length) {
+          T.status = "cancelled";
+          tourneys.delete(T.id);
+        } else {
+          T.levelMin = Math.min(...T.players.map((p) => p.level));
+          T.levelMax = Math.max(...T.players.map((p) => p.level));
+        }
+        saveTourney(T);
+        tourneyBroadcast(T);
+        send(uid, { t: "cancelled", balance: C.r2(C.getUser(uid).balance) });
+        return true;
+      }
+      return false;
+    }
+    function saveTourney(T) {
+      db.prepare("UPDATE tourneys SET status=?, players=?, rounds=?, level_min=?, level_max=?, pool=?, finished_at=? WHERE id=?").run(T.status, JSON.stringify(T.players), JSON.stringify(T.rounds), T.levelMin, T.levelMax, T.pool, T.finishedAt || null, T.id);
+    }
+    function tourneyView(T) {
+      return {
+        t: "tourney",
+        id: T.id,
+        entry: T.entry,
+        size: T.size,
+        status: T.status,
+        pool: T.pool,
+        split: getSetting("tourney_split"),
+        players: T.players.map((p) => ({ id: p.id, team_name: p.team_name, level: p.level })),
+        rounds: T.rounds,
+        level_min: T.levelMin,
+        level_max: T.levelMax,
+        wait_ms: T.status === "waiting" ? Math.max(0, T.createdAt + getSetting("tourney_wait_minutes") * 6e4 - Date.now()) : 0,
+        champion: T.champion || null,
+        runner_up: T.runnerUp || null
+      };
+    }
+    function tourneyBroadcast(T) {
+      const v = tourneyView(T);
+      for (const p of T.players) send(p.id, v);
+    }
+    function joinTourney(uid, entry, ip) {
+      if (!getSetting("tourney_entries").includes(entry)) return send(uid, { t: "error", message: "\u062A\u0648\u0631\u0646\u0645\u0646\u062A \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A" });
+      if (userMatch.has(uid) || userTourney.has(uid) || inAnyQueue(uid)) return send(uid, { t: "error", message: "\u0634\u0645\u0627 \u062F\u0631 \u06CC\u06A9 \u0645\u0633\u0627\u0628\u0642\u0647 \u06CC\u0627 \u0635\u0641 \u062F\u06CC\u06AF\u0631 \u0647\u0633\u062A\u06CC\u062F" });
+      const u = C.getUser(uid);
+      if (!u.team_name) return send(uid, { t: "error", message: "\u0627\u0648\u0644 \u0627\u0633\u0645 \u062A\u06CC\u0645 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F" });
+      const level = C.levelInfo(u.xp).level, span = getSetting("tourney_level_span"), size = getSetting("tourney_size");
+      let T = [...tourneys.values()].find((t) => t.status === "waiting" && t.entry === entry && t.players.length < t.size && Math.max(t.levelMax, level) - Math.min(t.levelMin, level) <= span);
+      const ok = db.transaction(() => {
+        if (!C.debit(uid, entry, "entry", `\u0648\u0631\u0648\u062F\u06CC\u0647 \u062A\u0648\u0631\u0646\u0645\u0646\u062A ${entry}\u2B50`, null)) return false;
+        if (!T) {
+          const id = db.prepare("INSERT INTO tourneys (entry, status, players, rounds, level_min, level_max, created_at) VALUES (?, 'waiting', '[]', '[]', ?, ?, ?)").run(entry, level, level, C.now()).lastInsertRowid;
+          T = { id, entry, size, status: "waiting", players: [], rounds: [], levelMin: level, levelMax: level, createdAt: Date.now(), pool: 0, active: {} };
+          tourneys.set(id, T);
+        }
+        T.players.push({ id: uid, team_name: u.team_name, level });
+        (T.ips || (T.ips = {}))[uid] = ip;
+        T.levelMin = Math.min(T.levelMin, level);
+        T.levelMax = Math.max(T.levelMax, level);
+        saveTourney(T);
+        return true;
+      })();
+      if (!ok) return send(uid, { t: "error", code: "balance", message: "\u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A" });
+      userTourney.set(uid, T.id);
+      const same = ip && !DEV() && Object.entries(T.ips || {}).filter(([id, x]) => x === ip && +id !== uid).map(([id]) => +id);
+      if (same && same.length) SEC.event("same_ip_tourney", "medium", { userId: uid, ip, data: { tourney: T.id, with: same } });
+      send(uid, { t: "queued", mode: "tourney", entry, balance: C.r2(C.getUser(uid).balance) });
+      tourneyBroadcast(T);
+      if (T.players.length >= T.size) startTourney(T);
+    }
+    function startTourney(T) {
+      T.status = "running";
+      T.pool = C.r2(T.entry * T.size * (1 - getSetting("tourney_commission") / 100));
+      const order = T.players.map((p) => p.id).sort(() => Math.random() - 0.5);
+      T.rounds = [order];
+      saveTourney(T);
+      tourneyBroadcast(T);
+      setTimeout(() => startRound(T), 2500);
+    }
+    function startRound(T) {
+      const r = T.rounds.length - 1, cur = T.rounds[r];
+      T.results = T.results || [];
+      T.results[r] = new Array(cur.length / 2).fill(null);
+      for (let i = 0; i < cur.length; i += 2) {
+        createMatch(cur[i], cur[i + 1], { mode: "tourney", tourneyId: T.id, round: r, entry: T.entry });
+      }
+    }
+    function tourneyMatchEnded(m, winnerId) {
+      const T = tourneys.get(m.tourneyId);
+      if (!T) return;
+      const r = m.round, cur = T.rounds[r];
+      const pairIdx = Math.floor(cur.indexOf(m.players.blue) / 2);
+      T.results[r][pairIdx] = winnerId;
+      const loserId = winnerId === m.players.blue ? m.players.red : m.players.blue;
+      userTourney.delete(loserId);
+      if (T.results[r].some((x) => x === null)) {
+        saveTourney(T);
+        tourneyBroadcast(T);
+        return;
+      }
+      const winners = T.results[r];
+      if (winners.length === 1) {
+        const split = getSetting("tourney_split");
+        const champ = winners[0], runner = cur.find((x) => x !== champ);
+        const p1 = C.r2(T.pool * split[0] / 100), p2 = C.r2(T.pool * split[1] / 100);
+        db.transaction(() => {
+          C.credit(champ, p1, "prize", "\u0642\u0647\u0631\u0645\u0627\u0646\u06CC \u062A\u0648\u0631\u0646\u0645\u0646\u062A #" + T.id, "t:" + T.id);
+          C.credit(runner, p2, "prize", "\u0646\u0627\u06CC\u0628\u200C\u0642\u0647\u0631\u0645\u0627\u0646\u06CC \u062A\u0648\u0631\u0646\u0645\u0646\u062A #" + T.id, "t:" + T.id);
+          db.prepare("UPDATE users SET prize_won = round(prize_won + ?, 2) WHERE id = ?").run(p1, champ);
+          db.prepare("UPDATE users SET prize_won = round(prize_won + ?, 2) WHERE id = ?").run(p2, runner);
+        })();
+        T.rounds.push([champ]);
+        T.status = "finished";
+        T.finishedAt = C.now();
+        T.champion = champ;
+        T.runnerUp = runner;
+        saveTourney(T);
+        tourneyBroadcast(T);
+        db.prepare("UPDATE tourneys SET fee = ? WHERE id = ?").run(C.r2(T.entry * T.size - p1 - p2), T.id);
+        for (const p of T.players) userTourney.delete(p.id);
+        tourneys.delete(T.id);
+        notifyUser(champ, `\u{1F3C6} \u0642\u0647\u0631\u0645\u0627\u0646 \u062A\u0648\u0631\u0646\u0645\u0646\u062A \u0634\u062F\u06CC! ${p1}\u2B50 \u0628\u0647 \u062D\u0633\u0627\u0628\u062A \u0627\u0636\u0627\u0641\u0647 \u0634\u062F.`);
+        return;
+      }
+      T.rounds.push(winners);
+      saveTourney(T);
+      tourneyBroadcast(T);
+      for (const id of cur) if (!winners.includes(id)) userTourney.delete(id);
+      setTimeout(() => startRound(T), 3e3);
+    }
+    setInterval(() => {
+      const nowT = Date.now();
+      for (const m of matches.values()) {
+        if (m.finished) continue;
+        if (m.phase === "aim" || m.phase === "moving" || m.phase === "goal") {
+          tickClock(m);
+          if (m.phase === "aim" && m.clock <= 0 && !m.golden) {
+            timeUp(m);
+            if (m.phase === "over") continue;
+          }
+        }
+        if (m.phase === "aim" && nowT > m.deadline) {
+          startTurn(m, m.turn === "blue" ? "red" : "blue");
+        }
+        const grace = getSetting("disconnect_grace_seconds") * 1e3;
+        const off = ["blue", "red"].filter((t) => m.offline[t] && nowT - m.offline[t] > grace);
+        if (off.length === 2) finishMatch(m, null, "both_disconnected", true);
+        else if (off.length === 1) finishMatch(m, off[0] === "blue" ? "red" : "blue", "disconnect");
+      }
+      for (const T of tourneys.values()) {
+        if (T.status === "waiting" && nowT - T.createdAt > getSetting("tourney_wait_minutes") * 6e4) {
+          T.status = "cancelled";
+          saveTourney(T);
+          for (const p of T.players) {
+            C.creditTx(p.id, T.entry, "refund", "\u062A\u0648\u0631\u0646\u0645\u0646\u062A \u067E\u0631 \u0646\u0634\u062F \u2014 \u0628\u0631\u06AF\u0634\u062A \u0648\u0631\u0648\u062F\u06CC\u0647", "t:" + T.id);
+            userTourney.delete(p.id);
+            send(p.id, { t: "tourney_cancelled", id: T.id, balance: C.r2(C.getUser(p.id).balance) });
+          }
+          tourneys.delete(T.id);
+        }
+      }
+    }, 500);
+    function attach(server, opts) {
+      if (opts && opts.notifyUser) notifyUser = opts.notifyUser;
+      const wss = new WebSocketServer({ server, path: "/ws" });
+      wss.on("connection", (ws, req) => {
+        const q = url.parse(req.url, true).query;
+        const ip = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+        if (SEC.isLocked("ip:" + ip) || !SEC.hit("wsconn:" + ip, +process.env.GS_WSCONN_LIMIT || 120, 6e4)) {
+          ws.close(4029, "rate");
+          return;
+        }
+        const u = auth.authenticate(q.initData, q.dev);
+        if (!u || u.banned) {
+          if (!u) SEC.authFailed(ip);
+          ws.close(4001, "auth");
+          return;
+        }
+        const uid = u.id;
+        SEC.seenIp(ip, uid);
+        let strikes = 0;
+        const prev = clients.get(uid);
+        if (prev && prev.ws !== ws) try {
+          prev.ws.close(4e3, "replaced");
+        } catch (e) {
+        }
+        clients.set(uid, { ws, ip });
+        ws.isAlive = true;
+        ws.on("pong", () => {
+          ws.isAlive = true;
+        });
+        const mid = userMatch.get(uid), m = mid && matches.get(mid);
+        if (m) {
+          const team = teamOf(m, uid);
+          delete m.offline[team];
+          sendMatchState(m, team);
+          send(m.players[team === "blue" ? "red" : "blue"], { t: "opp_status", online: true });
+        } else {
+          const tid = userTourney.get(uid), T = tid && tourneys.get(tid);
+          if (T) send(uid, tourneyView(T));
+        }
+        send(uid, { t: "hello", balance: C.r2(C.getUser(uid).balance) });
+        ws.on("message", (raw) => {
+          if (String(raw).length > 2e3 || !SEC.hit("ws:" + uid, 40, 1e4)) {
+            SEC.event("ws_flood", "medium", { userId: uid, ip });
+            if (++strikes >= 20) ws.close(4029, "rate");
+            return;
+          }
+          let msg;
+          try {
+            msg = JSON.parse(raw);
+          } catch (e) {
+            SEC.event("ws_bad_json", "low", { userId: uid, ip });
+            return;
+          }
+          if ((msg.t === "queue" || msg.t === "cancel") && !SEC.hit("wsq:" + uid, 20, 6e4)) {
+            send(uid, { t: "error", message: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A\u200C\u0647\u0627 \u0632\u06CC\u0627\u062F \u0627\u0633\u062A\u061B \u06A9\u0645\u06CC \u0635\u0628\u0631 \u06A9\u0646\u06CC\u062F" });
+            SEC.event("queue_spam", "medium", { userId: uid, ip });
+            return;
+          }
+          const cm = userMatch.has(uid) ? matches.get(userMatch.get(uid)) : null;
+          switch (msg.t) {
+            case "queue":
+              if (msg.mode === "room") joinRoomQueue(uid, +msg.entry, ip);
+              else if (msg.mode === "tourney") joinTourney(uid, +msg.entry, ip);
+              break;
+            case "cancel":
+              cancelQueue(uid);
+              break;
+            case "shoot":
+              if (cm) handleShot(cm, uid, msg);
+              break;
+            case "leave":
+              if (cm) {
+                const t = teamOf(cm, uid);
+                finishMatch(cm, t === "blue" ? "red" : "blue", "left");
+              }
+              break;
+            case "formation":
+              if (cm) {
+                const f = C.formationAvailable(uid, String(msg.name || ""));
+                if (f) {
+                  db.prepare("UPDATE users SET formation = ? WHERE id = ?").run(f.name, uid);
+                  cm.pendingFormation[teamOf(cm, uid)] = f.name;
+                  send(uid, { t: "formation_ok", name: f.name });
+                }
+              }
+              break;
+            case "emoji": {
+              if (!cm) break;
+              const team = teamOf(cm, uid), cd = getSetting("emoji_cooldown_seconds") * 1e3;
+              const e = String(msg.e || "").slice(0, 16);
+              if (Date.now() - (cm.lastEmoji[team] || 0) < cd) {
+                send(uid, { t: "error", message: "\u0647\u0631 " + cd / 1e3 + " \u062B\u0627\u0646\u06CC\u0647 \u06CC\u06A9 \u0627\u06CC\u0645\u0648\u062C\u06CC" });
+                break;
+              }
+              if (!emojiOwned(uid, e)) {
+                SEC.event("emoji_not_owned", "low", { userId: uid, data: { e } });
+                break;
+              }
+              cm.lastEmoji[team] = Date.now();
+              broadcast(cm, { t: "emoji", team, e });
+              break;
+            }
+            case "sync":
+              if (cm) sendMatchState(cm, teamOf(cm, uid));
+              else {
+                const T = userTourney.has(uid) && tourneys.get(userTourney.get(uid));
+                if (T) send(uid, tourneyView(T));
+              }
+              break;
+          }
+        });
+        ws.on("close", () => {
+          const c2 = clients.get(uid);
+          if (!c2 || c2.ws !== ws) return;
+          clients.delete(uid);
+          const m2 = userMatch.has(uid) && matches.get(userMatch.get(uid));
+          if (m2) {
+            const team = teamOf(m2, uid);
+            m2.offline[team] = Date.now();
+            send(m2.players[team === "blue" ? "red" : "blue"], { t: "opp_status", online: false, grace: getSetting("disconnect_grace_seconds") });
+          } else if (inAnyQueue(uid)) cancelQueue(uid);
+        });
+      });
+      setInterval(() => {
+        for (const ws of wss.clients) {
+          if (!ws.isAlive) {
+            ws.terminate();
+            continue;
+          }
+          ws.isAlive = false;
+          try {
+            ws.ping();
+          } catch (e) {
+          }
+        }
+      }, 2e4);
+      return wss;
+    }
+    function roomCounts() {
+      const c2 = {};
+      for (const [e, q] of queues) c2[e] = (c2[e] || 0) + q.length;
+      for (const m of matches.values()) if (!m.finished && m.mode === "room") c2[m.entry] = (c2[m.entry] || 0) + 2;
+      return c2;
+    }
+    function tourneyWaiting() {
+      const o = {};
+      for (const T of tourneys.values()) if (T.status === "waiting") o[T.entry] = Math.max(o[T.entry] || 0, T.players.length);
+      return o;
+    }
+    function liveStats() {
+      return { rooms: roomCounts(), online: clients.size, matches: matches.size, queued: [...queues.values()].reduce((a, q) => a + q.length, 0), tourneys: tourneys.size, tourney_wait: tourneyWaiting() };
+    }
+    function recoverOnBoot() {
+      for (const r of db.prepare("SELECT * FROM room_queue").all()) {
+        db.transaction(() => {
+          if (db.prepare("DELETE FROM room_queue WHERE user_id = ?").run(r.user_id).changes === 1)
+            C.credit(r.user_id, r.entry, "refund", "\u0628\u0631\u06AF\u0634\u062A \u0648\u0631\u0648\u062F\u06CC\u0647 \u0635\u0641 (\u0631\u0627\u0647\u200C\u0627\u0646\u062F\u0627\u0632\u06CC \u0645\u062C\u062F\u062F \u0633\u0631\u0648\u0631)", "queue");
+        })();
+      }
+      const open = db.prepare("SELECT * FROM matches WHERE winner IS NULL AND finished_at IS NULL AND mode = 'room'").all();
+      for (const m of open) {
+        db.transaction(() => {
+          for (const uid of [m.p1, m.p2]) if (uid) C.credit(uid, m.entry, "refund", "\u0628\u0631\u06AF\u0634\u062A \u0648\u0631\u0648\u062F\u06CC\u0647 (\u0631\u0627\u0647\u200C\u0627\u0646\u062F\u0627\u0632\u06CC \u0645\u062C\u062F\u062F \u0633\u0631\u0648\u0631)", "match:" + m.id);
+          db.prepare("UPDATE matches SET reason = 'server_restart', finished_at = ? WHERE id = ?").run(C.now(), m.id);
+        })();
+      }
+      db.prepare("UPDATE matches SET reason = 'server_restart', finished_at = ? WHERE winner IS NULL AND finished_at IS NULL").run(C.now());
+      const ts = db.prepare("SELECT * FROM tourneys WHERE status IN ('waiting','running')").all();
+      for (const t of ts) {
+        db.transaction(() => {
+          for (const p of JSON.parse(t.players)) C.credit(p.id, t.entry, "refund", "\u0628\u0631\u06AF\u0634\u062A \u0648\u0631\u0648\u062F\u06CC\u0647 \u062A\u0648\u0631\u0646\u0645\u0646\u062A (\u0631\u0627\u0647\u200C\u0627\u0646\u062F\u0627\u0632\u06CC \u0645\u062C\u062F\u062F \u0633\u0631\u0648\u0631)", "t:" + t.id);
+          db.prepare("UPDATE tourneys SET status = 'cancelled', finished_at = ? WHERE id = ?").run(C.now(), t.id);
+        })();
+      }
+    }
+    function isBusy(uid) {
+      return userMatch.has(uid) || userTourney.has(uid) || inAnyQueue(uid);
+    }
+    function kick(uid) {
+      const ws = clients.get(uid);
+      if (ws) try {
+        ws.close(4003, "deleted");
+      } catch (e) {
+      }
+    }
+    module.exports = { attach, liveStats, recoverOnBoot, isBusy, kick };
+  }
+});
+
+// cloudflare/shims/grammy.js
+var require_grammy = __commonJS({
+  "cloudflare/shims/grammy.js"(exports, module) {
+    "use strict";
+    var InlineKeyboard = class {
+      constructor() {
+        this.inline_keyboard = [[]];
+      }
+      webApp(text, url) {
+        this.inline_keyboard[this.inline_keyboard.length - 1].push({ text, web_app: { url } });
+        return this;
+      }
+      url(text, url) {
+        this.inline_keyboard[this.inline_keyboard.length - 1].push({ text, url });
+        return this;
+      }
+      row() {
+        this.inline_keyboard.push([]);
+        return this;
+      }
+      toJSON() {
+        return { inline_keyboard: this.inline_keyboard };
+      }
+    };
+    var InputFile = class {
+      constructor(data, filename) {
+        this.data = data;
+        this.filename = filename || "file";
+      }
+    };
+    function makeApi(token) {
+      const call = async (method, params) => {
+        const r = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params || {}) });
+        const j = await r.json();
+        if (!j.ok) throw new Error(`${j.error_code}: ${j.description}`);
+        return j.result;
+      };
+      const kb = (o) => {
+        if (o && o.reply_markup instanceof InlineKeyboard) o.reply_markup = o.reply_markup.toJSON();
+        return o;
+      };
+      const callForm = async (method, fields) => {
+        const fd = new FormData();
+        for (const [k, v] of Object.entries(fields)) {
+          if (v == null) continue;
+          if (v instanceof InputFile) fd.append(k, new Blob([v.data]), v.filename);
+          else fd.append(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+        }
+        const r = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", body: fd });
+        const j = await r.json();
+        if (!j.ok) throw new Error(`${j.error_code}: ${j.description}`);
+        return j.result;
+      };
+      return {
+        raw: call,
+        sendDocument: (chat_id, file, o) => callForm("sendDocument", { chat_id, document: file, ...o || {} }),
+        getMe: () => call("getMe"),
+        sendMessage: (chat_id, text, o) => call("sendMessage", { chat_id, text, ...kb(o || {}) }),
+        setChatMenuButton: (o) => call("setChatMenuButton", o),
+        setWebhook: (url, o) => call("setWebhook", { url, ...o || {} }),
+        deleteWebhook: (o) => call("deleteWebhook", o || {}),
+        answerPreCheckoutQuery: (id, ok, o) => call("answerPreCheckoutQuery", { pre_checkout_query_id: id, ok, ...o || {} }),
+        createInvoiceLink: (title, description, payload, provider_token, currency, prices) => call("createInvoiceLink", { title, description, payload, provider_token, currency, prices })
+      };
+    }
+    var Bot = class {
+      constructor(token) {
+        this.token = token;
+        this.api = makeApi(token);
+        this.cmds = {};
+        this.ons = [];
+        this.onErr = (e) => console.error(e);
+      }
+      command(name, fn) {
+        this.cmds[name] = fn;
+      }
+      on(filter, fn) {
+        this.ons.push({ filter, fn });
+      }
+      catch(fn) {
+        this.onErr = fn;
+      }
+      start() {
+        return Promise.resolve();
+      }
+      // روی Cloudflare فقط وبهوک
+      stop() {
+      }
+      async handleUpdate(up) {
+        const msg = up.message;
+        const ctx = {
+          update: up,
+          message: msg,
+          from: msg && msg.from || up.pre_checkout_query && up.pre_checkout_query.from,
+          chat: msg && msg.chat,
+          preCheckoutQuery: up.pre_checkout_query,
+          match: "",
+          reply: (text, o) => this.api.sendMessage(msg.chat.id, text, o),
+          answerPreCheckoutQuery: (ok, o) => this.api.answerPreCheckoutQuery(up.pre_checkout_query.id, ok, o)
+        };
+        try {
+          if (up.pre_checkout_query) {
+            for (const o of this.ons) if (o.filter === "pre_checkout_query") await o.fn(ctx);
+            return;
+          }
+          if (!msg) return;
+          if (msg.successful_payment) {
+            for (const o of this.ons) if (o.filter === "message:successful_payment") await o.fn(ctx);
+            return;
+          }
+          const m = /^\/([A-Za-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/.exec(msg.text || "");
+          if (m && this.cmds[m[1].toLowerCase()]) {
+            ctx.match = (m[2] || "").trim();
+            await this.cmds[m[1].toLowerCase()](ctx);
+          }
+        } catch (e) {
+          this.onErr({ error: e, ctx });
+        }
+      }
+    };
+    module.exports = { Bot, InlineKeyboard, InputFile };
+  }
+});
+
+// server/src/bot.js
+var require_bot = __commonJS({
+  "server/src/bot.js"(exports, module) {
+    var { Bot, InlineKeyboard, InputFile } = require_grammy();
+    var { db, getSetting } = require_db();
+    var C = require_core();
+    function createBot(token, publicUrl) {
+      const bot = new Bot(token);
+      const appUrl = `${publicUrl.replace(/\/$/, "")}/`;
+      const openKb = () => new InlineKeyboard().webApp("\u26BD \u0648\u0631\u0648\u062F \u0628\u0647 \u0628\u0627\u0632\u06CC", appUrl);
+      const setMenu = () => bot.api.setChatMenuButton({ menu_button: { type: "web_app", text: "\u0628\u0627\u0632\u06CC \u26BD", web_app: { url: appUrl } } }).then(() => console.log("[bot] menu button set: " + appUrl));
+      bot.command("start", async (ctx) => {
+        const m = /^ref_(\d+)$/.exec(String(ctx.match || "").trim());
+        C.upsertFromTelegram(ctx.from, m ? +m[1] : null);
+        await ctx.reply(
+          `\u0633\u0644\u0627\u0645 ${ctx.from.first_name || ""} \u{1F44B}
+\u0628\u0647 <b>Gol Star | \u06AF\u0644 \u0627\u0633\u062A\u0627\u0631</b> \u062E\u0648\u0634 \u0622\u0645\u062F\u06CC!
+
+\u0641\u0648\u062A\u0628\u0627\u0644 \u0645\u0647\u0631\u0647\u200C\u0627\u06CC \u0622\u0646\u0644\u0627\u06CC\u0646: \u0628\u0627 \u0628\u0627\u0632\u06CC\u06A9\u0646\u200C\u0647\u0627\u06CC \u0648\u0627\u0642\u0639\u06CC \u0645\u0633\u0627\u0628\u0642\u0647 \u0628\u062F\u0647\u060C \u062F\u0631 \u062A\u0648\u0631\u0646\u0645\u0646\u062A\u200C\u0647\u0627 \u0634\u0631\u06A9\u062A \u06A9\u0646 \u0648 \u062C\u0627\u06CC\u0632\u0647 \u2B50 \u0628\u0628\u0631.
+
+\u0628\u0631\u0627\u06CC \u0634\u0631\u0648\u0639 \u0631\u0648\u06CC \u062F\u06A9\u0645\u0647 \u0632\u06CC\u0631 \u0628\u0632\u0646.`,
+          { parse_mode: "HTML", reply_markup: openKb() }
+        );
+      });
+      bot.command("panel", async (ctx) => {
+        const uid = ctx.from && ctx.from.id;
+        const isAdmin = uid && (uid === (+process.env.OWNER_ID || 0) || db.prepare("SELECT 1 FROM admins WHERE user_id = ?").get(uid));
+        if (!isAdmin) return;
+        await ctx.reply("\u{1F510} \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631\u06CC\u062A Gol Star", { reply_markup: new InlineKeyboard().webApp("\u{1F510} \u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631\u06CC\u062A", appUrl + "?panel=1") });
+      });
+      bot.command("id", (ctx) => ctx.reply(`\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0634\u0645\u0627: <code>${ctx.from.id}</code>`, { parse_mode: "HTML" }));
+      bot.on("pre_checkout_query", async (ctx) => {
+        const p = String(ctx.preCheckoutQuery.invoice_payload || "").split(":");
+        const ok = p[0] === "dep" && +p[1] === ctx.from.id && +p[2] > 0 && ctx.preCheckoutQuery.currency === "XTR";
+        await ctx.answerPreCheckoutQuery(ok, ok ? void 0 : { error_message: "\u067E\u0631\u062F\u0627\u062E\u062A \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A" });
+      });
+      bot.on("message:successful_payment", async (ctx) => {
+        const sp = ctx.message.successful_payment;
+        const p = String(sp.invoice_payload || "").split(":");
+        if (p[0] !== "dep" || sp.currency !== "XTR") return;
+        const uid = +p[1], stars = +p[2];
+        const chargeId = sp.telegram_payment_charge_id;
+        const done = db.transaction(() => {
+          try {
+            db.prepare("INSERT INTO deposits (user_id, method, amount_src, stars, txid, status, created_at, decided_at) VALUES (?, 'tg_stars', ?, ?, ?, 'approved', ?, ?)").run(uid, sp.total_amount, stars, "tgs:" + chargeId, C.now(), C.now());
+          } catch (e) {
+            return false;
+          }
+          C.credit(uid, stars, "deposit", `\u0648\u0627\u0631\u06CC\u0632 \u0628\u0627 Telegram Stars (${sp.total_amount}\u2B50)`, "tgs:" + chargeId);
+          db.prepare("UPDATE users SET deposited = round(deposited + ?, 2) WHERE id = ?").run(stars, uid);
+          C.addXp(uid, stars);
+          return true;
+        })();
+        if (done) await ctx.reply(`\u2705 ${stars}\u2B50 \u0628\u0647 \u0645\u0648\u062C\u0648\u062F\u06CC \u0628\u0627\u0632\u06CC \u0634\u0645\u0627 \u0627\u0636\u0627\u0641\u0647 \u0634\u062F.`, { reply_markup: openKb() });
+      });
+      bot.setMenu = setMenu;
+      bot.catch((err) => console.error("bot error:", err.error || err));
+      async function notifyUser(userId, text) {
+        try {
+          await bot.api.sendMessage(userId, text);
+        } catch (e) {
+        }
+      }
+      async function notifyAdmins(perm, text) {
+        const rows = db.prepare("SELECT user_id, perms FROM admins").all();
+        for (const r of rows) if (JSON.parse(r.perms).includes(perm)) await notifyUser(r.user_id, text);
+      }
+      async function createStarsInvoice(userId, gameStars, tgStars) {
+        return bot.api.createInvoiceLink(
+          `\u0634\u0627\u0631\u0698 ${gameStars}\u2B50 Gol Star`,
+          `\u0627\u0641\u0632\u0627\u06CC\u0634 \u0645\u0648\u062C\u0648\u062F\u06CC \u0628\u0627\u0632\u06CC \u0628\u0647 \u0627\u0646\u062F\u0627\u0632\u0647 ${gameStars}\u2B50`,
+          `dep:${userId}:${gameStars}`,
+          "",
+          // provider_token برای Telegram Stars خالی است
+          "XTR",
+          [{ label: `${gameStars}\u2B50 Gol Star`, amount: tgStars }]
+        );
+      }
+      async function sendDocument(userId, filename, content, caption) {
+        return bot.api.sendDocument(userId, new InputFile(Buffer.from(content, "utf8"), filename), { caption });
+      }
+      async function sendChat(chat, text) {
+        return bot.api.sendMessage(/^-?\d+$/.test(chat) ? +chat : chat, text);
+      }
+      return { bot, notifyUser, notifyAdmins, createStarsInvoice, sendDocument, sendChat };
+    }
+    module.exports = { createBot };
+  }
+});
+
+// cloudflare/do_app.js
+var require_do_app = __commonJS({
+  "cloudflare/do_app.js"(exports, module) {
+    "use strict";
+    var express = require_express();
+    var { router, notify, api } = require_api();
+    var C = require_core();
+    var game = require_game();
+    var { avatars } = require_db();
+    var bot = null;
+    var hookPath = () => "/tg/" + (process.env.BOT_TOKEN || "").split(":")[0] + "_" + (process.env.HOOK_SECRET || "gs");
+    async function setupBot() {
+      if (!process.env.BOT_TOKEN || !process.env.PUBLIC_URL) {
+        console.warn("BOT_TOKEN/PUBLIC_URL missing");
+        return;
+      }
+      const { createBot } = require_bot();
+      const b = createBot(process.env.BOT_TOKEN, process.env.PUBLIC_URL);
+      bot = b;
+      notify.user = (uid, text) => {
+        C.addMessage(uid, text);
+        return b.notifyUser(uid, text);
+      };
+      notify.botOnly = b.notifyUser;
+      notify.admins = b.notifyAdmins;
+      notify.invoice = b.createStarsInvoice;
+      notify.document = b.sendDocument;
+      notify.chat = b.sendChat;
+      C.hooks.report = b.sendChat;
+      require_security().setNotifyHigh((kind, uid, data) => b.notifyAdmins("admins", `\u{1F6A8} \u0647\u0634\u062F\u0627\u0631 \u0627\u0645\u0646\u06CC\u062A\u06CC: ${kind}${uid ? "\n\u06A9\u0627\u0631\u0628\u0631: " + uid : ""}
+\u062C\u0632\u0626\u06CC\u0627\u062A \u062F\u0631 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631\u06CC\u062A \u2190 \u0627\u0645\u0646\u06CC\u062A`));
+      if (process.env.BOT_PAUSED === "1") {
+        console.log("[bot] paused (migration)");
+        return;
+      }
+      try {
+        const me = await b.bot.api.getMe();
+        process.env.BOT_USERNAME = me.username;
+        await b.bot.api.setWebhook(
+          process.env.PUBLIC_URL.replace(/\/$/, "") + hookPath(),
+          { allowed_updates: ["message", "pre_checkout_query"], secret_token: process.env.HOOK_SECRET || void 0, drop_pending_updates: false }
+        );
+        await b.bot.setMenu().catch((e) => console.error("menu:", e.message));
+        console.log("[bot] webhook ready @" + me.username);
+      } catch (e) {
+        console.error("[bot] setup failed:", e.message);
+      }
+    }
+    var ready = null;
+    function init() {
+      if (ready) return ready;
+      game.recoverOnBoot();
+      api.live = game.liveStats;
+      api.busy = game.isBusy;
+      api.kick = game.kick;
+      game.attach(null, { notifyUser: (...a) => notify.user(...a) });
+      ready = setupBot();
+      return ready;
+    }
+    async function handle(request) {
+      await init();
+      const u = new URL(request.url);
+      const ip = request.headers.get("cf-connecting-ip") || "";
+      if (u.pathname === "/ws") {
+        if (request.headers.get("upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+        const pair = new WebSocketPair();
+        pair[1].accept();
+        globalThis.__GS_WSS.accept(pair[1], { url: u.pathname + u.search, headers: { "x-forwarded-for": ip }, socket: { remoteAddress: ip } });
+        return new Response(null, { status: 101, webSocket: pair[0] });
+      }
+      if (u.pathname === hookPath() && request.method === "POST") {
+        if (process.env.HOOK_SECRET && request.headers.get("x-telegram-bot-api-secret-token") !== process.env.HOOK_SECRET) return new Response("forbidden", { status: 403 });
+        const up = await request.json().catch(() => null);
+        if (up && bot) await bot.bot.handleUpdate(up);
+        return new Response("ok");
+      }
+      if (u.pathname.startsWith("/avatars/")) {
+        const d = avatars.get(parseInt(u.pathname.slice(9), 10));
+        return d ? new Response(d, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=3600" } }) : new Response("not found", { status: 404 });
+      }
+      if (u.pathname === "/health") return Response.json({ ok: true, ...game.liveStats() });
+      if (u.pathname.startsWith("/api/") || u.pathname === "/api") {
+        const req = await express.makeReq(request, "/api", ip), res = express.makeRes();
+        try {
+          await router.handle(req, res);
+        } catch (e) {
+          console.error("API error " + req.method + " " + req.path + ": " + (e && e.message), e && e.stack);
+          if (!res.done) res.status(500).json({ error: true, message: "\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631" });
+        }
+        return res.toResponse();
+      }
+      return new Response("not found", { status: 404 });
+    }
+    module.exports = { handle };
+  }
+});
+
+// cloudflare/worker.js
+import { DurableObject } from "cloudflare:workers";
+var DYNAMIC = /^\/(api(\/|$)|ws$|tg\/|avatars\/|health$)/;
+var GameServer = class extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    globalThis.__GS_STORAGE = ctx.storage;
+    for (const k of ["BOT_TOKEN", "ADMIN_CODE", "OWNER_ID", "PUBLIC_URL", "HOOK_SECRET", "DEV_AUTH", "GS_IP_LIMIT", "GS_WSCONN_LIMIT", "BOT_PAUSED"]) if (env[k] != null) process.env[k] = String(env[k]);
+    this.app = null;
+  }
+  async fetch(request) {
+    if (!this.app) this.app = require_do_app();
+    return this.app.handle(request);
+  }
+};
+var worker_default = {
+  async fetch(request, env) {
+    const u = new URL(request.url);
+    if (DYNAMIC.test(u.pathname)) return env.GS.get(env.GS.idFromName("main")).fetch(request);
+    return env.ASSETS.fetch(request);
+  }
+};
+export {
+  GameServer,
+  worker_default as default
+};
