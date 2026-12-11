@@ -3231,6 +3231,11 @@ var require_grammy = __commonJS({
           if (m && this.cmds[m[1].toLowerCase()]) {
             ctx.match = (m[2] || "").trim();
             await this.cmds[m[1].toLowerCase()](ctx);
+            for (const o of this.ons) {
+  if (o.filter === "message:text") {
+    await o.fn(ctx);
+  }
+}
           }
         } catch (e) {
           this.onErr({ error: e, ctx });
@@ -3250,8 +3255,34 @@ var require_bot = __commonJS({
     function createBot(token, publicUrl) {
       const bot = new Bot(token);
       const appUrl = `${publicUrl.replace(/\/$/, "")}/`;
-      const openKb = () => new InlineKeyboard().webApp("\u26BD \u0648\u0631\u0648\u062F \u0628\u0647 \u0628\u0627\u0632\u06CC", appUrl);
-      const setMenu = () => bot.api.setChatMenuButton({ menu_button: { type: "web_app", text: "\u0628\u0627\u0632\u06CC \u26BD", web_app: { url: appUrl } } }).then(() => console.log("[bot] menu button set: " + appUrl));
+      // دکمه ورود به بازی
+const openKb = () => new InlineKeyboard().webApp("⚽ ورود به بازی", appUrl);
+
+// منوی دائمی پایین صفحه تلگرام
+const mainKeyboard = {
+  keyboard: [
+    [
+      { text: "⚽ شروع بازی", web_app: { url: appUrl } },
+      { text: "👤 اطلاعات من" }
+    ],
+    [
+      { text: "⭐ افزایش استار" },
+      { text: "💸 برداشت استار" }
+    ]
+  ],
+  resize_keyboard: true,
+  is_persistent: true,
+  input_field_placeholder: "یک گزینه انتخاب کنید..."
+};
+
+// دکمه منوی بالای صفحه تلگرام
+const setMenu = () => bot.api.setChatMenuButton({
+  menu_button: {
+    type: "web_app",
+    text: "بازی ⚽",
+    web_app: { url: appUrl }
+  }
+}).then(() => console.log("[bot] menu button set: " + appUrl));
       bot.command("start", async (ctx) => {
         const m = /^ref_(\d+)$/.exec(String(ctx.match || "").trim());
         C.upsertFromTelegram(ctx.from, m ? +m[1] : null);
@@ -3262,7 +3293,10 @@ var require_bot = __commonJS({
 \u0641\u0648\u062A\u0628\u0627\u0644 \u0645\u0647\u0631\u0647\u200C\u0627\u06CC \u0622\u0646\u0644\u0627\u06CC\u0646: \u0628\u0627 \u0628\u0627\u0632\u06CC\u06A9\u0646\u200C\u0647\u0627\u06CC \u0648\u0627\u0642\u0639\u06CC \u0645\u0633\u0627\u0628\u0642\u0647 \u0628\u062F\u0647\u060C \u062F\u0631 \u062A\u0648\u0631\u0646\u0645\u0646\u062A\u200C\u0647\u0627 \u0634\u0631\u06A9\u062A \u06A9\u0646 \u0648 \u062C\u0627\u06CC\u0632\u0647 \u2B50 \u0628\u0628\u0631.
 
 \u0628\u0631\u0627\u06CC \u0634\u0631\u0648\u0639 \u0631\u0648\u06CC \u062F\u06A9\u0645\u0647 \u0632\u06CC\u0631 \u0628\u0632\u0646.`,
-          { parse_mode: "HTML", reply_markup: openKb() }
+          {
+  parse_mode: "HTML",
+  reply_markup: mainKeyboard
+}
         );
       });
       bot.command("panel", async (ctx) => {
